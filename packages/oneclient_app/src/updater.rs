@@ -4,7 +4,7 @@ use cargo_packager_updater::{Config, Update, WindowsConfig, check_update};
 use oneclient_events::{Choice, EventBus, Prompt};
 use uuid::Uuid;
 
-use crate::constants::{RELEASES_URL, UPDATER_ENDPOINT, UPDATER_PUBKEY};
+use crate::constants::{RELEASES_URL, UPDATER_ENDPOINT, UPDATER_PUBKEY, UPSTREAM_UPDATES_ENABLED};
 use crate::i18n::{t, tf};
 
 pub const UPDATE_CHOICE_INSTALL: &str = "update.install";
@@ -28,6 +28,12 @@ fn update_prompt(version: &str) -> Prompt<UpdateAnswer> {
 const PROGRESS_STEP: u64 = 256 * 1024;
 
 pub fn spawn_update_check(auto_install: bool, events: EventBus) {
+    // Official releases do not include this fork's Bedrock integration.
+    // Do not let the official updater replace the custom executable.
+    if !UPSTREAM_UPDATES_ENABLED {
+        tracing::info!("upstream updater disabled for Onclent Plus");
+        return;
+    }
     tokio::spawn(async move {
         if let Err(err) = run_check(auto_install, events).await {
             tracing::warn!("update check failed: {err:#}");

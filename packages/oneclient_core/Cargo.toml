@@ -80,6 +80,7 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 directories.workspace = true
+open.workspace = true
 dunce.workspace = true
 htmd.workspace = true
 image.workspace = true

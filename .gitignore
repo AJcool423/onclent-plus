@@ -2,5 +2,12 @@
 .DS_Store
 /.idea
 OneLauncher.iml
+/.env
+/.env.*
+/*.pem
+/*.pfx
+/*.key
+/.aura/
+/bedrock-theme/__pycache__/
 
 /packages/oneclient_app/icons/generated/

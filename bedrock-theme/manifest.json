@@ -1,0 +1,21 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Onclent Plus — Meadow Menu (Experimental)",
+    "description": "Original meadow panorama and a small menu label. Preserves Minecraft controls. Legacy JSON UI compatibility must be tested on your game version.",
+    "uuid": "f196d1a2-c126-4bf8-9943-6c655b08a26b",
+    "version": [0, 1, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "a363dd9b-bcd2-4f22-83a1-f45450ed04b5",
+      "version": [0, 1, 0]
+    }
+  ],
+  "metadata": {
+    "authors": ["Onclent Plus contributors"],
+    "license": "MIT"
+  }
+}

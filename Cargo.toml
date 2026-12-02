@@ -8,13 +8,14 @@ resolver = "3"
 authors = [
   "Polyfrost",
   "Polyfrost Contributors",
+  "Onclent Plus Contributors",
 ]
 documentation = "https://github.com/Polyfrost/OneLauncher"
 edition = "2024"
 homepage = "https://polyfrost.org/projects/oneclient"
 license = "GPL-3.0-only"
 readme = "README.md"
-repository = "https://github.com/Polyfrost/OneLauncher"
+repository = "https://github.com/AJcool423/onclent-plus"
 rust-version = "1.97"
 version = "2.12.1"
 
@@ -78,6 +79,7 @@ futures-lite = {version = "=2.6.1"}
 futures-util = {version = "=0.3.34", features = ["tokio-io"]}
 reqwest = {version = "=0.13.5", default-features = false, features = [
   "json",
+  "query",
   "stream",
   "multipart",
   "blocking",

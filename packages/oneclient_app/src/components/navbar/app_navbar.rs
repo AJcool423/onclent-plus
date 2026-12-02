@@ -134,7 +134,11 @@ struct NavbarLogo {
 
 impl Component for NavbarLogo {
     fn render(&self) -> impl IntoElement {
-        theme::wordmark(214., 44., primary_color(self.over_art))
+        label()
+            .text("Onclent Plus")
+            .font_size(theme::text_size(24.))
+            .font_weight(FontWeight::BOLD)
+            .color(primary_color(self.over_art))
     }
 }
 
@@ -178,6 +182,12 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
             ),
             target: NavTarget::Route(browse_target),
             nav_label: t("oneclient.components.navbar.browse"),
+            over_art,
+        })
+        .child(NavLink {
+            active: route == Route::Bedrock {},
+            target: NavTarget::Route(Route::Bedrock {}),
+            nav_label: "Bedrock",
             over_art,
         })
         .child(NavLink {

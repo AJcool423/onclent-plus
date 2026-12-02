@@ -1,108 +1,36 @@
-<div align="center">
+# Onclent Plus
 
-<img src=".github/media/RepoBanner.png" alt="Repository Banner" />
+A community fork of [Polyfrost OneClient](https://github.com/Polyfrost/OneLauncher), combining its Java launcher with a native Windows Bedrock page. This project is independent of Polyfrost, Mojang, Microsoft and the content providers.
 
-# OneClient  |  OneLauncher
-The monorepo containing the code for OneLauncher, OneClient, and their core backend.
+## In this build
 
-OneClient is a Minecraft client featuring fully 100% open-source components, offering many packaged and pre-configured mods in one click.
+- One native app for existing OneClient Java profiles and installed Minecraft for Windows / Preview.
+- Bedrock add-on search and downloads through the official CurseForge API, using your approved API key in **Settings → APIs**. Only importable `.mcpack` / `.mcaddon` files are shown; author distribution restrictions are respected.
+- Local `.mcpack` / `.mcaddon` import. Files are bounded and archive-checked, then handed to Minecraft's Windows file association. Minecraft performs the actual import; enable packs in the appropriate world settings.
+- Links to CreativeMode, MCPEDL, ModBay and Bedrock Buddy, followed by local file import. These sites are website providers, not integrated search APIs.
+- An optional original **Meadow Menu** resource pack. Import it from the Bedrock page, then activate it in Minecraft **Settings → Global Resources**. This is an experimental static biome panorama and branding theme; current OreUI/HDR screens may ignore parts of it.
+- A shortcut to OneClient's existing party/friends interface in the launcher. It requires a OneClient account. It does not connect Xbox parties, automatically join Bedrock friends or recreate PolyPlus's Java 3D lobby inside Bedrock. Use Minecraft's Play/Friends controls for Bedrock sessions.
 
-</div>
+Minecraft for Windows must be installed and licensed. This launcher does not supply the game or bypass ownership. Bedrock launch/import support is Windows-only; the existing Java launcher remains available on its supported platforms.
 
-## Installing
+## Run or build
 
-You can install the latest release of OneClient from our website: [https://polyfrost.org/projects/oneclient](https://polyfrost.org/projects/oneclient)
-as well as our [GitHub releases](https://github.com/Polyfrost/OneLauncher/releases/latest).
+Portable Windows builds contain `oneclient_app.exe` and its Microsoft runtime DLLs. Extract the whole folder and run the executable. The executable is unsigned. Keep the supplied `LICENSE` and source link with redistributed builds.
 
-| Windows (x86_64) | macOS (Intel & Apple Silicon) | Linux (x86_64)                                          |
-|------------------|-------------------------------|---------------------------------------------------------|
-| Installer 🔄      | DMG 🔄                        | AppImage 🔄                                             |
-|                  | App Bundle 🔄                 | DEB                                                     |
-|                  |                               | RPM                                                     |
-|                  |                               | *[RPM (COPR)](https://copr.fedorainfracloud.org/coprs/polyfrost/OneClient/) 🔄 |
-|                  |                               | [AUR](https://aur.archlinux.org/packages/oneclient-bin)|
-|                  |                               | Flatpak|
+To build from source, install Rust **1.97 or newer**, Python 3 and Microsoft's C++ Build Tools with a Windows SDK. Follow the upstream platform prerequisites in [the original README](docs/UPSTREAM-README.md), then run:
 
-> 🔄 = Has support for autoupdating built-in
-
-<details>
-
-<summary><h3>Flatpak Installation</h3></summary>
-
-On most big distros, you can just double-click the .flatpak file to install it. You can also:
-1. First, navigate to the folder the .flatpak was downloaded in: (e.g. Downloads)
-```
-cd Downloads
-```
-2. You can then install the package: (change filename with the one you downloaded)
-```
-flatpak install ./OneClient_2.11.0_linux_x86_64.flatpak 
-```
-</details>
-<details>
-
-<summary><h3>COPR Installation</h3></summary>
-
-On supported distributions (RHEL, Fedora, etc.), you can make use of the Fedora COPR instead of using the AppImage or manually installing the RPM file.
-1. First, you have to enable the repository:
-```
-sudo dnf copr enable polyfrost/OneClient
-```
-2. You can then install the package:
-```
-sudo dnf install oneclient-bin
+```powershell
+cargo build --release --locked -p oneclient_app
 ```
 
-</details>
+The combined fork is enabled by default. `personal-bedrock` is the legacy feature name retained for compatibility with previous local scripts. Use the manual **Onclent Plus Windows build** Actions workflow to produce a portable artifact. Upstream publishing workflows are archived under `docs/upstream-workflows/` so this fork cannot publish into Polyfrost's distribution channels.
 
-## Contributing
+Official OneClient self-updates are disabled in this fork to prevent replacement of the custom app. Update Onclent Plus manually. This fork currently shares OneClient account/settings data and the single-instance mechanism: close another OneClient instance first. API keys use OneClient's existing plaintext local settings storage; they are masked on screen. Do not commit that data or share logs containing secrets.
 
-We welcome contributions! Please read our [contributing guidelines](CONTRIBUTING.md) before getting started.
+## Status and design
 
+See [validation](docs/VALIDATION.md) for checks and unverified behavior, and [client research](docs/CLIENT-RESEARCH.md) for the Bedrock/Java comparison and platform limits. An API key issued for another CurseForge product may lack Bedrock permissions. The app reports permission errors; it cannot activate a key.
 
-### Requirements
+## License and attribution
 
-The project targets **Rust 1.97** or later. You can install Rust via [rustup](https://rustup.rs/).
-
-
-### Building & Running
-
-```sh
-# Run the app
-cargo run -p oneclient_app
-
-# Build a release binary
-cargo build -p oneclient_app --release
-```
-
-
-### Packaging / Releasing
-
-Installers are produced with [**cargo-packager**](https://github.com/crabnebula-dev/cargo-packager)
-(the standalone bundler spun out of the Tauri bundler). Config lives in
-[`packages/oneclient_app/Cargo.toml`](./packages/oneclient_app/Cargo.toml) under
-`[package.metadata.packager]`.
-
-```sh
-cargo install cargo-packager --locked
-
-# Build the binary, then bundle it for the current OS:
-cargo build --release -p oneclient_app
-cargo packager --release -p oneclient_app --formats <targets>
-#   Windows: nsis      macOS: app,dmg      Linux: deb,appimage
-```
-
-
-### Versioning
-
-The workspace shares a single version, defined in the root [`Cargo.toml`](./Cargo.toml) under `[workspace.package]`.
-
-Versions and release notes come from [Knope](https://knope.tech) change files in [`.changeset/`](./.changeset).
-Add one per user-facing change with `knope document-change` (installed via `cargo install knope`). The
-`OneClient Release Build` workflow consumes them, bumps the version, writes [`CHANGELOG.md`](./CHANGELOG.md),
-and uses the new entry as the GitHub release body, which is what the launcher's changelog page shows.
-
-
-## Code signing
-
-This program uses free code signing provided by [SignPath.io](https://signpath.io?utm_source=foundation&utm_medium=github&utm_campaign=0install), and a certificate by the [SignPath Foundation](https://signpath.org?utm_source=foundation&utm_medium=github&utm_campaign=0install). We thank them very much to their contributions to OSS software!
+The launcher remains **GPL-3.0-only**; see [LICENSE](LICENSE). Original OneClient authors and notices are preserved. This fork starts from upstream commit `cd33515034eeebb1dbe2546012ab568e99583864` (2.12.1). New theme artwork/source has its own MIT license in [bedrock-theme](bedrock-theme/). No other client's binary, artwork or injected client code is bundled.

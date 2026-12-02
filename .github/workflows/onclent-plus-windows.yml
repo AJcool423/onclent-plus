@@ -1,0 +1,63 @@
+name: Onclent Plus Windows build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onclent-plus-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          save-cache: true
+          restore-cache: true
+          cache-namespace: onclent-plus-windows
+      - name: Build combined fork
+        run: cargo build --release --locked -p oneclient_app --features personal-bedrock
+      - name: Collect Microsoft runtime
+        run: python distribution/windows/bundle-crt.py
+      - name: Stage portable build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dlls = @(Get-ChildItem -LiteralPath 'target/crt' -Filter '*.dll')
+          if ($dlls.Count -eq 0) { throw 'No Microsoft runtime DLLs were staged.' }
+          foreach ($dll in $dlls) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $dll.FullName
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+              throw "Runtime signature could not be verified: $($dll.Name)"
+            }
+          }
+          New-Item -ItemType Directory -Path 'target/onclent-plus' -Force | Out-Null
+          Copy-Item -LiteralPath 'target/release/oneclient_app.exe' -Destination 'target/onclent-plus/'
+          $dlls | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination 'target/onclent-plus/' }
+          Copy-Item -LiteralPath 'LICENSE' -Destination 'target/onclent-plus/'
+          @"
+          Onclent Plus Java and Bedrock build, source commit $env:GITHUB_SHA.
+          Extract the entire folder, then run oneclient_app.exe.
+          This is an unsigned community fork. Official app updates are disabled.
+          Bedrock requires an installed, licensed Minecraft for Windows or Preview.
+          Imports use Windows' default Minecraft association; enable packs in world settings.
+          Source: https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA
+          "@ | Set-Content -LiteralPath 'target/onclent-plus/README.txt' -Encoding utf8
+      - name: Upload portable build
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oneclient-onclent-plus-windows-x64
+          path: target/onclent-plus/
+          if-no-files-found: error
+          retention-days: 14

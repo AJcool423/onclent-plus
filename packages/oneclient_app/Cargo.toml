@@ -11,7 +11,10 @@ homepage = { workspace = true }
 authors = { workspace = true }
 
 [features]
-default = []
+default = ["personal-bedrock"]
+# Legacy feature name retained for existing local build scripts. Onclent Plus
+# enables the combined launcher and protects it from the upstream updater.
+personal-bedrock = []
 
 [dependencies]
 oneclient_auth.workspace = true

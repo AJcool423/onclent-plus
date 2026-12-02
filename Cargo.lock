@@ -4829,6 +4829,7 @@ dependencies = [
  "oneclient_mc",
  "oneclient_net",
  "oneclient_polyplus",
+ "open",
  "parking_lot",
  "polyio",
  "rand 0.10.3",

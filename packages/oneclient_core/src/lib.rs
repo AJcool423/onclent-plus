@@ -3,6 +3,7 @@
 #[cfg(debug_assertions)]
 pub mod dev;
 
+pub mod bedrock;
 pub mod bisect;
 pub mod changelog;
 pub mod clusters;

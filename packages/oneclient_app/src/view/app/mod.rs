@@ -1,4 +1,5 @@
 mod analytics;
+mod bedrock;
 mod clusters;
 mod debug;
 mod home;
@@ -69,6 +70,7 @@ pub fn launch_syncing(launcher: &LauncherInit, uses_bundles: bool) -> bool {
 }
 
 pub(crate) use analytics::{analytics_body, analytics_placeholder};
+pub use bedrock::Bedrock;
 pub use clusters::{Clusters, ExportInstanceModal};
 pub(crate) use clusters::{
     BUNDLE_CARD_H, BUNDLE_COLUMNS, CellCard, ClusterPickerButton, ClusterPickerModal,

@@ -76,6 +76,7 @@ impl Component for SettingsApis {
                 t("oneclient.settings.apis.modrinth_key.description"),
                 resettable(
                     TextInput::new(modrinth_key)
+                        .mode(InputMode::new_password())
                         .placeholder(t("oneclient.common.optional"))
                         .width(Size::px(220.)),
                     modrinth_key,
@@ -88,6 +89,7 @@ impl Component for SettingsApis {
                 t("oneclient.settings.apis.curseforge_key.description"),
                 resettable(
                     TextInput::new(curseforge_key)
+                        .mode(InputMode::new_password())
                         .placeholder(t("oneclient.common.default"))
                         .width(Size::px(220.)),
                     curseforge_key,
