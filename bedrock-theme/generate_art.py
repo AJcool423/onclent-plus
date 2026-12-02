@@ -17,6 +17,38 @@ ROOT = Path(__file__).resolve().parent
 SIZE = 512
 
 
+def hdr(path: Path, width: int, height: int, pixels: bytes) -> None:
+    """Write a linear-light Radiance cubemap face for modern Bedrock menus."""
+    linear = [v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4 for v in range(256)]
+    cache: dict[bytes, bytes] = {}
+    body = bytearray(f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n".encode())
+    for row in range(height):
+        scanline = bytearray()
+        for col in range(width):
+            start = (row * width + col) * 3
+            rgb = bytes(pixels[start:start + 3])
+            if rgb not in cache:
+                values = [linear[v] for v in rgb]
+                maximum = max(values)
+                if maximum < 1e-32:
+                    cache[rgb] = bytes(4)
+                else:
+                    mantissa, exponent = math.frexp(maximum)
+                    scale = mantissa * 256 / maximum
+                    cache[rgb] = bytes([*(int(v * scale) for v in values), exponent + 128])
+            scanline.extend(cache[rgb])
+        body.extend((2, 2, width >> 8, width & 255))
+        for channel in range(4):
+            plane = scanline[channel::4]
+            # Literal runs are valid Radiance RLE; ZIP handles pack compression.
+            for start in range(0, width, 128):
+                chunk = plane[start:start + 128]
+                body.append(len(chunk))
+                body.extend(chunk)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+
 def png(path: Path, width: int, height: int, pixels: bytes) -> None:
     def chunk(name: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
@@ -69,6 +101,10 @@ def main() -> None:
             for px in range(SIZE):
                 pixels.extend(meadow(*direction(face, 2 * (px + 0.5) / SIZE - 1, 2 * (py + 0.5) / SIZE - 1)))
         png(ROOT / "textures" / "ui" / f"panorama_{face}.png", SIZE, SIZE, pixels)
+        hdr(ROOT / "textures" / "ui" / f"panoramahdr_{face}.hdr", SIZE, SIZE, pixels)
+        # The current game can choose either panorama set depending on settings.
+        (ROOT / "textures" / "ui" / f"panoramahdr_alternate_{face}.hdr").write_bytes(
+            (ROOT / "textures" / "ui" / f"panoramahdr_{face}.hdr").read_bytes())
     icon = bytearray()
     for y in range(128):
         for x in range(128):
@@ -82,15 +118,15 @@ def main() -> None:
         json.loads(path.read_text(encoding="utf-8"))
     out = ROOT / "dist" / "onclent-plus-meadow.mcpack"
     out.parent.mkdir(exist_ok=True)
-    files = [ROOT / "manifest.json", ROOT / "pack_icon.png", ROOT / "LICENSE", ROOT / "ui" / "start_screen.json", *sorted((ROOT / "textures" / "ui").glob("panorama_*.png"))]
+    files = [ROOT / "manifest.json", ROOT / "pack_icon.png", ROOT / "LICENSE", ROOT / "ui" / "start_screen.json", *sorted((ROOT / "textures" / "ui").glob("panorama_*.png")), *sorted((ROOT / "textures" / "ui").glob("panoramahdr*.hdr"))]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as pack:
         for path in files:
             pack.write(path, path.relative_to(ROOT).as_posix())
     with zipfile.ZipFile(out) as pack:
         assert pack.testzip() is None
         assert "manifest.json" in pack.namelist()
-        assert len(pack.namelist()) == 10
-    print(f"Built {out.name}: {out.stat().st_size} bytes, 10 validated files")
+        assert len(pack.namelist()) == 22
+    print(f"Built {out.name}: {out.stat().st_size} bytes, 22 validated files")
 
 
 if __name__ == "__main__":

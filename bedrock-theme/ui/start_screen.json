@@ -8,10 +8,29 @@
     "shadow": true,
     "anchor_from": "top_left",
     "anchor_to": "top_left",
-    "offset": [12, 12],
+    "offset": [8, 6],
     "layer": 30,
     "size": [160, 14],
     "text_alignment": "left"
+  },
+  "main_buttons_stack_panel": {
+    "size": ["48%", "100% - 36px"],
+    "anchor_from": "top_left",
+    "anchor_to": "top_left",
+    "offset": [6, 0],
+    "$title_offset_padding": ["100%", 20]
+  },
+  "stacked_row": {
+    "size": ["100%", 24]
+  },
+  "skin_panel": {
+    "size": ["38%", "62%"],
+    "anchor_from": "bottom_right",
+    "anchor_to": "bottom_right",
+    "offset": ["-4%", "-12%"]
+  },
+  "friendsdrawer_button_panel": {
+    "offset": [-8, 8]
   },
   "start_screen_content": {
     "modifications": [

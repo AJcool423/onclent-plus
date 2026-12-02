@@ -191,11 +191,11 @@ impl Component for Bedrock {
         if section() == Section::Appearance {
             content = content.child(panel()
                 .child(heading("Meadow", 20.))
-                .child(note("A biome panorama for the Bedrock main menu. Close Minecraft before importing."))
+                .child(note("A meadow panorama with your Minecraft character and native menu controls. Close Minecraft before importing."))
                 .child(Button::new().primary().text("Import theme").enabled(!busy())
                     .on_press(move |_| import_theme(pending_import, busy, status)))
                 .child(note("After import, open Minecraft Settings → Global Resources and activate Onclent Plus — Meadow Menu."))
-                .child(note("Experimental. Newer Minecraft menu screens may ignore resource-pack themes. The launcher party menu stays here in Onclent Plus.")));
+                .child(note("Experimental. Tested visually on Bedrock v26.65. Minecraft controls native friends availability; OneClient parties stay in the launcher.")));
         }
 
         if section() == Section::Addons {
