@@ -214,7 +214,8 @@ impl Component for TabButton {
             .map(self.min_width, |el, w| el.min_width(Size::px(w)))
             .a11y_id(a11y_id)
             .a11y_focusable(true)
-            .a11y_role(AccessibilityRole::Button)
+            .a11y_role(AccessibilityRole::Tab)
+            .a11y_builder(move |node| node.set_selected(active))
             .cursor(CursorIcon::Pointer);
 
         if let Some(handler) = self.on_press.clone() {

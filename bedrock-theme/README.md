@@ -1,13 +1,13 @@
 # Experimental Bedrock meadow menu
 
-An original Onclent Plus resource pack with a stylized meadow panorama and a small title-screen label. It is a first step toward the biome appearance of OneClient's Java menu. **It has not been verified inside Minecraft.**
+An original Onclent Plus resource pack with a stylized meadow panorama and a small title-screen label. **On Bedrock v26.65, import and the label are verified; the game's native 3D scene remains instead of the legacy panorama.** It does not reproduce OneClient's Java lobby.
 
 This is an optional cosmetic pack. It preserves Minecraft's native Play, Friends, Settings, sign-in and profile controls. It does not implement PolyPlus parties, voice, Java/Bedrock crossplay, a shared 3D lobby, or live biome selection inside Minecraft. No nonfunctional party buttons are added.
 
 ## Build and import
 
 1. Run `py -3 generate_art.py` from this directory. Python's standard library generates all artwork and builds `dist/onclent-plus-meadow.mcpack`.
-2. In Onclent Plus, open Bedrock and use the existing add-on import action to select that `.mcpack`; alternatively open the file with Minecraft for Windows.
+2. Close Minecraft. In Onclent Plus, use **Bedrock → Appearance → Import theme** (or **Add-ons → Import file** for a custom `.mcpack`).
 3. Wait for Minecraft to report successful import.
 4. Open Minecraft Settings → Global Resources → My Packs; select **Onclent Plus — Meadow Menu (Experimental)** and activate it. Importing alone does not activate a resource pack.
 5. Restart Minecraft to check the title screen. Disable this pack in Global Resources to restore the previous appearance.

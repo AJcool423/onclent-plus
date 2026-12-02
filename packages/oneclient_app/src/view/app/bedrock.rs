@@ -3,12 +3,20 @@ use freya::router::RouterContext;
 use oneclient_core::bedrock::{self, Addon, CatalogPage, Installation};
 
 use crate::Route;
-use crate::components::{Button, Icon, IconType, ScrollArea, TextInput};
+use crate::components::{Button, Icon, IconType, ScrollArea, TabBar, TabItem, TextInput};
 use crate::hooks::{use_dispatch, use_settings_snapshot};
+use crate::launcher::off_ui_blocking;
 use crate::theme::{colors, rounded, text_size};
 
 #[derive(PartialEq)]
 pub struct Bedrock;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Play,
+    Addons,
+    Appearance,
+}
 
 impl Component for Bedrock {
     fn render(&self) -> impl IntoElement {
@@ -17,6 +25,7 @@ impl Component for Bedrock {
         let key = use_settings_snapshot().settings.curseforge_api_key.clone();
         let api_key = use_state(move || key);
         let mut provider = use_state(|| true);
+        let section = use_state(|| Section::Play);
         let query = use_state(String::new);
         let mut submitted = use_state(String::new);
         let mut page = use_state(|| 0usize);
@@ -25,17 +34,27 @@ impl Component for Bedrock {
         let mut selected = use_state(|| None::<Addon>);
         let busy = use_state(|| false);
         let status = use_state(String::new);
+        let pending_import = use_state(|| None::<std::path::PathBuf>);
         let mut installations = use_state(Vec::<Installation>::new);
         let mut detection = use_state(|| "Checking installed Minecraft editions…".to_string());
 
         use_hook(move || {
-            load_catalog(String::new(), 0, api_key, results, loading);
+            if api_key
+                .read()
+                .as_ref()
+                .is_some_and(|key| !key.trim().is_empty())
+            {
+                load_catalog(String::new(), 0, api_key, results, loading);
+            }
             spawn(async move {
                 match bedrock::installations().await {
                     Ok(found) => {
                         detection.set(if found.is_empty() {
-                            "Install Minecraft for Windows through Xbox or Microsoft Store to play.".into()
-                        } else { "Uses your installed Minecraft for Windows. Packs are enabled in world settings after import.".into() });
+                            "Install Minecraft for Windows through Xbox or Microsoft Store to play."
+                                .into()
+                        } else {
+                            "Your installed editions".into()
+                        });
                         installations.set(found);
                     }
                     Err(error) => detection.set(error),
@@ -43,18 +62,39 @@ impl Component for Bedrock {
             });
         });
 
-        let mut launchers = rect().horizontal().spacing(10.);
+        let mut launchers = rect().vertical().width(Size::fill()).spacing(10.);
         for installation in installations.read().iter() {
             let name = installation.name.clone();
             let installation = installation.clone();
             let mut status = status;
+            let is_preview = name.contains("Preview");
+            let play = Button::new()
+                .text(if is_preview { "Play Preview" } else { "Play" })
+                .on_press(move |_| match bedrock::launch(&installation) {
+                    Ok(()) => status.set("Launch requested through Windows.".into()),
+                    Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
+                });
             launchers = launchers.child(
-                Button::new()
-                    .primary()
-                    .text(format!("Play {name}"))
-                    .on_press(move |_| match bedrock::launch(&installation) {
-                        Ok(()) => status.set("Launch requested through Windows.".into()),
-                        Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
+                panel()
+                    .horizontal()
+                    .content(Content::Flex)
+                    .cross_align(Alignment::Center)
+                    .child(
+                        rect()
+                            .vertical()
+                            .width(Size::flex(1.))
+                            .spacing(4.)
+                            .child(heading(&name, 16.))
+                            .child(note(if is_preview {
+                                "Preview edition"
+                            } else {
+                                "Bedrock Edition · Windows"
+                            })),
+                    )
+                    .child(if is_preview {
+                        play.secondary()
+                    } else {
+                        play.primary()
                     }),
             );
         }
@@ -74,15 +114,24 @@ impl Component for Bedrock {
                     let detail = addon.clone();
                     catalog = catalog.child(
                         panel()
-                            .child(heading(&addon.title, 17.))
-                            .child(note(&format!(
-                                "By {} · {} downloads",
-                                addon.author, addon.downloads
-                            )))
+                            .horizontal()
+                            .content(Content::Flex)
+                            .cross_align(Alignment::Center)
+                            .child(
+                                rect()
+                                    .vertical()
+                                    .width(Size::flex(1.))
+                                    .spacing(4.)
+                                    .child(heading(&addon.title, 15.))
+                                    .child(note(&format!(
+                                        "By {} · {} downloads",
+                                        addon.author, addon.downloads
+                                    ))),
+                            )
                             .child(
                                 Button::new()
                                     .secondary()
-                                    .text("View add-on")
+                                    .text("Details")
                                     .on_press(move |_| selected.set(Some(detail.clone()))),
                             ),
                     );
@@ -97,84 +146,164 @@ impl Component for Bedrock {
             .and_then(|r| r.as_ref().ok())
             .is_some_and(|r| r.offset + 12 < r.total && (page() + 1) * 12 <= 9988);
 
-        let mut content = rect().vertical().width(Size::fill()).spacing(18.)
-            .padding(Gaps::new(0., 40., 40., 40.))
-            .child(heading("Bedrock", 32.))
-            .child(note("Onclent Plus · Java and Bedrock, together in one launcher"))
-            .child(note(&detection.read()))
-            .child(launchers)
-            .child(rect().horizontal().spacing(10.)
-                .child(Button::new().secondary().text("Import local add-on")
-                    .enabled(!busy()).on_press(move |_| choose_local_pack(busy, status)))
-                .child(Button::new().secondary().text("Party & friends")
-                    .on_press(move |_| dispatch.show_party())))
-            .child(note("Party & friends uses your OneClient account in the launcher. Join Bedrock friends and worlds through Minecraft's Play screen."))
-            .child(panel().child(heading("Biome main menu", 17.))
-                .child(note("Experimental original biome panorama theme. Import it, then enable it under Minecraft Settings → Global Resources. Native Play, Friends and Settings stay available. New Ore UI screens may ignore this theme."))
-                .child(Button::new().secondary().text("Import biome theme").enabled(!busy())
-                    .on_press(move |_| import_theme(busy, status))))
-            .child(heading("Discover add-ons", 22.))
-            .child(rect().horizontal().spacing(10.)
-                .child(Button::new().secondary().text(if provider() { "CurseForge · selected" } else { "CurseForge" })
-                    .on_press(move |_| provider.set(true)))
-                .child(Button::new().secondary().text(if provider() { "More catalogs" } else { "More catalogs · selected" })
-                    .on_press(move |_| { provider.set(false); selected.set(None); })))
-            .child(note("CurseForge browsing needs an approved API key in Settings → APIs. Only importable .mcpack and .mcaddon files are listed. Imports use Windows' default Minecraft app."))
-            .child(Button::new().secondary().text("Provider API settings")
-                .on_press(move |_| { let _ = navigator.push(Route::SettingsApis {}); }));
+        let mut content = rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(20.)
+            .padding(Gaps::new(12., 28., 28., 28.))
+            .child(heading("Bedrock", 24.))
+            .child(section_tabs(section));
 
-        if provider() {
-            content = content.child(search_controls(
-                query,
-                loading(),
-                EventHandler::new(move |_| {
-                    if loading() {
-                        return;
-                    }
-                    submitted.set(query.read().clone());
-                    page.set(0);
-                    selected.set(None);
-                    load_catalog(submitted.read().clone(), 0, api_key, results, loading);
-                }),
-            ));
-        } else {
-            content = content.child(note("Open a catalog, download an add-on from its creator, then choose Import local add-on. These catalogs currently have no approved API connection in Onclent Plus."));
-            for (name, url) in [
-                ("CreativeMode", "https://creativemode.net/explore"),
-                ("MCPEDL", "https://mcpedl.com/"),
-                ("ModBay", "https://modbay.org/"),
-                ("BedrockBuddy", "https://bedrockbuddy.com/"),
-            ] {
-                let mut status = status;
-                content = content.child(
-                    panel().child(heading(name, 17.)).child(
-                        Button::new()
-                            .secondary()
-                            .text("Open catalog website")
-                            .on_press(move |_| {
-                                if let Err(error) = open::that_detached(url) {
-                                    status.set(format!("Could not open website: {error}"));
-                                }
-                            }),
-                    ),
+        if !status.read().is_empty() {
+            let mut feedback = panel().child(note(&status.read()));
+            if pending_import.read().is_some() {
+                feedback = feedback.child(
+                    Button::new()
+                        .secondary()
+                        .text("Retry import")
+                        .enabled(!busy())
+                        .on_press(move |_| retry_import(pending_import, busy, status)),
                 );
             }
+            content = content.child(feedback);
         }
 
-        if let Some(addon) = selected.read().clone() {
-            let title = addon.title.clone();
-            let project_url = addon.project_url.clone();
-            let can_download = addon.allow_distribution;
-            // Keep long provider descriptions from dominating the native page.
-            let description: String = addon.description.chars().take(1800).collect();
-            content = content.child(
+        if section() == Section::Play {
+            content = content
+                .child(heading("Ready to play", 18.))
+                .child(note(&detection.read()))
+                .child(launchers)
+                .child(panel()
+                    .child(heading("Make it yours", 16.))
+                    .child(note("Find add-ons or import a .mcpack or .mcaddon file. Close Minecraft before importing, then enable packs in your world settings."))
+                    .child(rect().vertical().spacing(10.)
+                        .child(Button::new().secondary().text("Browse add-ons")
+                            .on_press(move |_| { let mut section = section; section.set(Section::Addons); }))
+                        .child(Button::new().secondary().text("Import file")
+                            .enabled(!busy()).on_press(move |_| choose_local_pack(pending_import, busy, status)))))
+                .child(panel()
+                    .child(heading("Play together", 16.))
+                    .child(note("Use OneClient parties to chat in the launcher. Join Bedrock worlds through Minecraft's Friends screen."))
+                    .child(Button::new().secondary().text("Party & friends")
+                        .on_press(move |_| dispatch.show_party())));
+        }
+
+        if section() == Section::Appearance {
+            content = content.child(panel()
+                .child(heading("Meadow", 20.))
+                .child(note("A biome panorama for the Bedrock main menu. Close Minecraft before importing."))
+                .child(Button::new().primary().text("Import theme").enabled(!busy())
+                    .on_press(move |_| import_theme(pending_import, busy, status)))
+                .child(note("After import, open Minecraft Settings → Global Resources and activate Onclent Plus — Meadow Menu."))
+                .child(note("Experimental. Newer Minecraft menu screens may ignore resource-pack themes. The launcher party menu stays here in Onclent Plus.")));
+        }
+
+        if section() == Section::Addons {
+            content = content.child(addon_toolbar(
+                provider(),
+                busy(),
+                EventHandler::new(move |value| {
+                    provider.set(value);
+                    selected.set(None);
+                }),
+                EventHandler::new(move |_| choose_local_pack(pending_import, busy, status)),
+            ));
+
+            if provider() {
+                content = content.child(search_controls(
+                    query,
+                    loading(),
+                    EventHandler::new(move |_| {
+                        if loading() {
+                            return;
+                        }
+                        submitted.set(query.read().clone());
+                        page.set(0);
+                        selected.set(None);
+                        load_catalog(submitted.read().clone(), 0, api_key, results, loading);
+                    }),
+                ));
+                content = content.child(
+                    rect()
+                        .horizontal()
+                        .width(Size::fill())
+                        .content(Content::Flex)
+                        .cross_align(Alignment::Center)
+                        .spacing(12.)
+                        .child(rect().width(Size::flex(1.)).child(note(
+                            "Browse installable Bedrock packs with an approved CurseForge API key.",
+                        )))
+                        .child(
+                            Button::new()
+                                .ghost()
+                                .text("API settings")
+                                .on_press(move |_| {
+                                    let _ = navigator.push(Route::SettingsApis {});
+                                }),
+                        ),
+                );
+            } else {
+                content = content.child(note("Explore a creator catalog, download a pack, then use Import file. These websites open in your browser."));
+                for (name, description, url) in [
+                    (
+                        "CreativeMode",
+                        "Add-ons, textures and community creations",
+                        "https://creativemode.net/explore",
+                    ),
+                    (
+                        "MCPEDL",
+                        "Bedrock packs from independent creators",
+                        "https://mcpedl.com/",
+                    ),
+                    (
+                        "ModBay",
+                        "Community add-ons and resource packs",
+                        "https://modbay.org/",
+                    ),
+                    (
+                        "BedrockBuddy",
+                        "Discover Bedrock creations",
+                        "https://bedrockbuddy.com/",
+                    ),
+                ] {
+                    let mut status = status;
+                    content = content.child(
+                        panel()
+                            .vertical()
+                            .child(
+                                rect()
+                                    .vertical()
+                                    .width(Size::fill())
+                                    .spacing(4.)
+                                    .child(heading(name, 15.))
+                                    .child(note(description)),
+                            )
+                            .child(Button::new().secondary().text("Open website").on_press(
+                                move |_| {
+                                    if let Err(error) = open::that_detached(url) {
+                                        status.set(format!("Could not open website: {error}"));
+                                    }
+                                },
+                            )),
+                    );
+                }
+            }
+
+            if let Some(addon) = selected.read().clone() {
+                let title = addon.title.clone();
+                let project_url = addon.project_url.clone();
+                let can_download = addon.allow_distribution;
+                // Keep long provider descriptions from dominating the native page.
+                let description: String = addon.description.chars().take(1800).collect();
+                content = content.child(
                 panel()
                     .child(heading(&title, 22.))
                     .child(note(&description))
                     .child(note(if can_download { "Check the creator's compatibility notes before enabling this pack." } else { "This creator does not allow third-party downloads. Open the project page to get the file from its creator." }))
                     .child(
                         rect()
-                            .horizontal()
+                            .vertical()
+                            .width(Size::fill())
                             .spacing(10.)
                             .child(
                                 Button::new()
@@ -186,7 +315,7 @@ impl Component for Bedrock {
                                     })
                                     .enabled(can_download && !busy() && !installations.read().is_empty())
                                     .on_press(move |_| {
-                                        import_addon(addon.clone(), api_key, busy, status)
+                                        import_addon(addon.clone(), api_key, pending_import, busy, status)
                                     }),
                             )
                             .child(Button::new().secondary().text("Project website").on_press(move |_| {
@@ -201,55 +330,53 @@ impl Component for Bedrock {
                             ),
                     ),
             );
-        }
-        if !status.read().is_empty() {
-            content = content.child(note(&status.read()));
-        }
-        if loading() && provider() {
-            content = content.child(note("Loading add-ons…"));
-        }
-        if provider() {
-            content = content.child(catalog).child(
-                rect()
-                    .horizontal()
-                    .spacing(10.)
-                    .child(
-                        Button::new()
-                            .secondary()
-                            .text("Previous")
-                            .enabled(page() > 0 && !loading())
-                            .on_press(move |_| {
-                                let previous = page().saturating_sub(1);
-                                page.set(previous);
-                                selected.set(None);
-                                load_catalog(
-                                    submitted.read().clone(),
-                                    previous,
-                                    api_key,
-                                    results,
-                                    loading,
-                                );
-                            }),
-                    )
-                    .child(
-                        Button::new()
-                            .secondary()
-                            .text("Next")
-                            .enabled(next_enabled && !loading())
-                            .on_press(move |_| {
-                                let next = page() + 1;
-                                page.set(next);
-                                selected.set(None);
-                                load_catalog(
-                                    submitted.read().clone(),
-                                    next,
-                                    api_key,
-                                    results,
-                                    loading,
-                                );
-                            }),
-                    ),
-            );
+            }
+            if loading() && provider() {
+                content = content.child(note("Loading add-ons…"));
+            }
+            if provider() {
+                content = content.child(catalog).child(
+                    rect()
+                        .horizontal()
+                        .spacing(10.)
+                        .child(
+                            Button::new()
+                                .secondary()
+                                .text("Previous")
+                                .enabled(page() > 0 && !loading())
+                                .on_press(move |_| {
+                                    let previous = page().saturating_sub(1);
+                                    page.set(previous);
+                                    selected.set(None);
+                                    load_catalog(
+                                        submitted.read().clone(),
+                                        previous,
+                                        api_key,
+                                        results,
+                                        loading,
+                                    );
+                                }),
+                        )
+                        .child(
+                            Button::new()
+                                .secondary()
+                                .text("Next")
+                                .enabled(next_enabled && !loading())
+                                .on_press(move |_| {
+                                    let next = page() + 1;
+                                    page.set(next);
+                                    selected.set(None);
+                                    load_catalog(
+                                        submitted.read().clone(),
+                                        next,
+                                        api_key,
+                                        results,
+                                        loading,
+                                    );
+                                }),
+                        ),
+                );
+            }
         }
 
         rect()
@@ -289,6 +416,7 @@ fn load_catalog(
 fn import_addon(
     addon: Addon,
     api_key: State<Option<String>>,
+    pending: State<Option<std::path::PathBuf>>,
     mut busy: State<bool>,
     mut status: State<String>,
 ) {
@@ -300,17 +428,18 @@ fn import_addon(
     spawn(async move {
         let key = api_key.read().clone();
         match bedrock::download(&addon, key.as_deref()).await {
-            Ok(path) => match bedrock::import_pack(&path) {
-                Ok(()) => status.set("Sent to Minecraft. Wait for its import result, then enable the pack in your world's resource/behavior packs.".into()),
-                Err(error) => status.set(format!("Downloaded to {}. Minecraft could not open it: {error}", path.display())),
-            },
+            Ok(path) => handoff_pack(path, pending, status).await,
             Err(error) => status.set(format!("Could not import add-on: {error}")),
         }
         busy.set(false);
     });
 }
 
-fn choose_local_pack(mut busy: State<bool>, mut status: State<String>) {
+fn choose_local_pack(
+    pending: State<Option<std::path::PathBuf>>,
+    mut busy: State<bool>,
+    mut status: State<String>,
+) {
     if busy() {
         return;
     }
@@ -323,10 +452,7 @@ fn choose_local_pack(mut busy: State<bool>, mut status: State<String>) {
             .await
         {
             match bedrock::import_local(file.path()).await {
-                Ok(path) => match bedrock::import_pack(&path) {
-                    Ok(()) => status.set("Sent to Minecraft. Check the in-game import result, then enable the pack in world settings.".into()),
-                    Err(error) => status.set(format!("Could not open Minecraft: {error}")),
-                },
+                Ok(path) => handoff_pack(path, pending, status).await,
                 Err(error) => status.set(error),
             }
         }
@@ -334,7 +460,11 @@ fn choose_local_pack(mut busy: State<bool>, mut status: State<String>) {
     });
 }
 
-fn import_theme(mut busy: State<bool>, mut status: State<String>) {
+fn import_theme(
+    pending: State<Option<std::path::PathBuf>>,
+    mut busy: State<bool>,
+    mut status: State<String>,
+) {
     if busy() {
         return;
     }
@@ -342,17 +472,76 @@ fn import_theme(mut busy: State<bool>, mut status: State<String>) {
     spawn(async move {
         // Generated from the reviewed original source in bedrock-theme/.
         let bytes = include_bytes!("../../../../../bedrock-theme/dist/onclent-plus-meadow.mcpack");
-        let result = async {
-            let path = bedrock::stage_embedded_pack(bytes, "mcpack").await?;
-            bedrock::import_pack(&path)
+        match bedrock::stage_embedded_pack(bytes, "mcpack").await {
+            Ok(path) => handoff_pack(path, pending, status).await,
+            Err(error) => status.set(format!("Could not import theme: {error}")),
         }
-        .await;
-        status.set(match result {
-            Ok(()) => "Theme sent to Minecraft. After import, enable Onclent Plus — Meadow Menu in Settings → Global Resources. This theme is experimental; it does not add in-game parties.".into(),
-            Err(error) => format!("Could not import theme: {error}"),
-        });
         busy.set(false);
     });
+}
+
+async fn handoff_pack(
+    path: std::path::PathBuf,
+    mut pending: State<Option<std::path::PathBuf>>,
+    mut status: State<String>,
+) {
+    pending.set(Some(path.clone()));
+    match off_ui_blocking(move || bedrock::import_pack(&path)).await {
+        Ok(()) => {
+            pending.set(None);
+            status.set("Sent to Minecraft. Check its import result, then enable add-ons in world settings or the theme in Settings → Global Resources.".into());
+        }
+        Err(error) => status.set(format!("Pack saved for retry. {error}")),
+    }
+}
+
+fn retry_import(
+    pending: State<Option<std::path::PathBuf>>,
+    mut busy: State<bool>,
+    status: State<String>,
+) {
+    if busy() {
+        return;
+    }
+    let Some(path) = pending.read().clone() else {
+        return;
+    };
+    busy.set(true);
+    spawn(async move {
+        handoff_pack(path, pending, status).await;
+        busy.set(false);
+    });
+}
+
+fn addon_toolbar(
+    provider: bool,
+    busy: bool,
+    select: EventHandler<bool>,
+    import: EventHandler<()>,
+) -> Rect {
+    let select_other = select.clone();
+    rect()
+        .vertical()
+        .width(Size::fill())
+        .spacing(12.)
+        .child(
+            TabBar::new()
+                .width(Size::fill())
+                .height(Size::px(38.))
+                .spacing(20.)
+                .tabs([
+                    TabItem::new("CurseForge", provider).on_press(move |_| select.call(true)),
+                    TabItem::new("More catalogs", !provider)
+                        .on_press(move |_| select_other.call(false)),
+                ]),
+        )
+        .child(
+            Button::new()
+                .secondary()
+                .text("Import file")
+                .enabled(!busy)
+                .on_press(move |_| import.call(())),
+        )
 }
 
 fn search_controls(query: State<String>, loading: bool, search: EventHandler<()>) -> Rect {
@@ -396,6 +585,21 @@ fn panel() -> freya::prelude::Rect {
         .background(colors::component_bg())
 }
 
+fn section_tabs(mut section: State<Section>) -> TabBar {
+    TabBar::new()
+        .height(Size::px(40.))
+        .spacing(24.)
+        .font_size(13.)
+        .tabs([
+            TabItem::new("Play", section() == Section::Play)
+                .on_press(move |_| section.set(Section::Play)),
+            TabItem::new("Add-ons", section() == Section::Addons)
+                .on_press(move |_| section.set(Section::Addons)),
+            TabItem::new("Appearance", section() == Section::Appearance)
+                .on_press(move |_| section.set(Section::Appearance)),
+        ])
+}
+
 fn heading(text: &str, size: f32) -> Element {
     label()
         .text(text.to_owned())
@@ -420,13 +624,89 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn section_tabs_fit_and_switch_without_os_input() {
+        for width in [320., 640., 1000.] {
+            let app = || {
+                rect()
+                    .width(Size::fill())
+                    .padding(Gaps::new(12., 28., 28., 28.))
+                    .child(section_tabs(consume_context::<State<Section>>()))
+            };
+            let (mut runner, section) = TestingRunner::new(
+                app,
+                (width, 100.).into(),
+                |runner| runner.provide_root_context(|| State::create(Section::Play)),
+                1.,
+            );
+            runner.poll_n(Duration::ZERO, 3);
+            for (text, expected) in [
+                ("Add-ons", Section::Addons),
+                ("Appearance", Section::Appearance),
+                ("Play", Section::Play),
+            ] {
+                let bounds = runner
+                    .find(|node, element| {
+                        Label::try_downcast(element)
+                            .filter(|label| label.text.as_ref() == text)
+                            .map(|_| node.layout().area)
+                    })
+                    .expect("section tab");
+                assert!(bounds.origin.x >= 0. && bounds.origin.x + bounds.size.width <= width);
+                assert!(bounds.size.height <= 30., "Tab text wrapped: {bounds:?}");
+                runner.click_cursor((
+                    f64::from(bounds.origin.x + bounds.size.width / 2.),
+                    f64::from(bounds.origin.y + bounds.size.height / 2.),
+                ));
+                runner.poll_n(Duration::ZERO, 3);
+                runner.run_in(|| assert!(*section.peek() == expected));
+            }
+        }
+    }
+
+    #[test]
+    fn addon_toolbar_fits_with_page_padding() {
+        for width in [320., 640., 1000.] {
+            let app = || {
+                rect()
+                    .width(Size::fill())
+                    .padding(Gaps::new(12., 28., 28., 28.))
+                    .child(addon_toolbar(
+                        true,
+                        false,
+                        EventHandler::new(|_| {}),
+                        EventHandler::new(|_| {}),
+                    ))
+            };
+            let (mut runner, _) = TestingRunner::new(app, (width, 200.).into(), |_| {}, 1.);
+            runner.poll_n(Duration::ZERO, 3);
+            for text in ["CurseForge", "More catalogs", "Import file"] {
+                let bounds = runner
+                    .find(|node, element| {
+                        Label::try_downcast(element)
+                            .filter(|label| label.text.as_ref() == text)
+                            .map(|_| node.layout().area)
+                    })
+                    .expect("provider control");
+                assert!(
+                    bounds.origin.x >= 28. && bounds.origin.x + bounds.size.width <= width - 28.,
+                    "Clipped control: {text} {bounds:?}"
+                );
+                assert!(
+                    bounds.size.height <= 30.,
+                    "Wrapped control: {text} {bounds:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn search_button_stays_visible_and_on_one_line() {
         for width in [320., 640., 1000.] {
             let app = || {
                 let query = use_state(String::new);
                 rect()
                     .width(Size::fill())
-                    .padding(Gaps::new_all(16.))
+                    .padding(Gaps::new_all(28.))
                     .child(search_controls(query, false, EventHandler::new(|_| {})))
             };
             let (mut runner, _) = TestingRunner::new(app, (width, 120.).into(), |_| {}, 1.);
@@ -438,9 +718,9 @@ mod tests {
                         .map(|_| node.layout().area)
                 })
                 .expect("Search button label");
-            assert!(bounds.origin.x >= 16., "left edge: {bounds:?}");
+            assert!(bounds.origin.x >= 28., "left edge: {bounds:?}");
             assert!(
-                bounds.origin.x + bounds.size.width <= width - 16.,
+                bounds.origin.x + bounds.size.width <= width - 28.,
                 "right edge: {bounds:?}"
             );
             assert!(

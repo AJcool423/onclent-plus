@@ -620,7 +620,7 @@ pub fn launch(installation: &Installation) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Windows routes this validated pack to the user's registered Minecraft app.
+/// Send the validated pack to release Minecraft (or Preview if it is the only edition).
 /// A successful handoff is not proof that Minecraft accepted the pack.
 pub fn import_pack(path: &std::path::Path) -> Result<(), String> {
     if pack_extension(
@@ -649,7 +649,34 @@ pub fn import_pack(path: &std::path::Path) -> Result<(), String> {
     {
         return Err("Choose a local file with Import first so it can be validated before opening Minecraft.".into());
     }
-    open::that_detached(path).map_err(|_| "Windows could not open this pack with Minecraft.".into())
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // Cold application activation targets release explicitly when both editions exist.
+        // Pass the path as data: no user-controlled string is evaluated as PowerShell.
+        let output = std::process::Command::new("powershell.exe")
+            .creation_flags(0x08000000)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                include_str!("bedrock_import.ps1"),
+            ])
+            .env("ONCLENT_BEDROCK_IMPORT_PATH", &path)
+            .output()
+            .map_err(|error| format!("Could not start Minecraft pack import: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Minecraft could not accept the pack: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Bedrock pack importing requires Windows.".into())
+    }
 }
 
 /// Read Windows package registration, including current GDK installations.

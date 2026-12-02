@@ -4,11 +4,11 @@ A community fork of [Polyfrost OneClient](https://github.com/Polyfrost/OneLaunch
 
 ## In this build
 
-- One native app for existing OneClient Java profiles and installed Minecraft for Windows / Preview.
+- One native app for existing OneClient Java profiles and installed Minecraft for Windows / Preview. Bedrock uses the launcher's shared theme and native Play, Add-ons and Appearance tabs.
 - Bedrock add-on search and downloads through the official CurseForge API, using your approved API key in **Settings → APIs**. Only importable `.mcpack` / `.mcaddon` files are shown; author distribution restrictions are respected.
-- Local `.mcpack` / `.mcaddon` import. Files are bounded and archive-checked, then handed to Minecraft's Windows file association. Minecraft performs the actual import; enable packs in the appropriate world settings.
+- Local `.mcpack` / `.mcaddon` import. Files are bounded and archive-checked, then handed directly to installed release Minecraft (or Preview when release is absent). Close Minecraft before importing; a saved pack can be retried without downloading again. Minecraft performs the actual import; enable packs in the appropriate world settings.
 - Links to CreativeMode, MCPEDL, ModBay and Bedrock Buddy, followed by local file import. These sites are website providers, not integrated search APIs.
-- An optional original **Meadow Menu** resource pack. Import it from the Bedrock page, then activate it in Minecraft **Settings → Global Resources**. This is an experimental static biome panorama and branding theme; current OreUI/HDR screens may ignore parts of it.
+- An optional original **Meadow Menu** resource pack under **Bedrock → Appearance**. Activate it in Minecraft **Settings → Global Resources**. Its branding label was verified on Bedrock v26.65; that version retains its native 3D background instead of the pack's legacy panorama.
 - A shortcut to OneClient's existing party/friends interface in the launcher. It requires a OneClient account. It does not connect Xbox parties, automatically join Bedrock friends or recreate PolyPlus's Java 3D lobby inside Bedrock. Use Minecraft's Play/Friends controls for Bedrock sessions.
 
 Minecraft for Windows must be installed and licensed. This launcher does not supply the game or bypass ownership. Bedrock launch/import support is Windows-only; the existing Java launcher remains available on its supported platforms.
