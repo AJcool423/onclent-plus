@@ -1,5 +1,9 @@
 # Validation
 
+## Windows build
+
+2026-12-02: the final combined Windows release build passed with `cargo build --release --locked -p oneclient_app --features personal-bedrock`. The build completed in 3m 05s with existing async_zip deprecation and Routable derive warnings. Public Actions execution is not yet verified.
+
 ## Core provider and import checks
 
 2026-12-02: nine offline tests passed against the production Bedrock module through a small external harness. They cover official API envelopes and Bedrock discovery, format/class filtering, distribution rejection, key/CDN URL boundaries, valid pack archives, malformed/traversing archives and rejection of corrupted bundled packs. Live authenticated CurseForge search/download is not verified: an approved Bedrock API key is required.
