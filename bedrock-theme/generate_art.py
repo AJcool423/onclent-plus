@@ -105,6 +105,18 @@ def main() -> None:
         # The current game can choose either panorama set depending on settings.
         (ROOT / "textures" / "ui" / f"panoramahdr_alternate_{face}.hdr").write_bytes(
             (ROOT / "textures" / "ui" / f"panoramahdr_{face}.hdr").read_bytes())
+    # Original flat UI surfaces; native controls retain their existing input bindings.
+    surfaces = {
+        "onclent_panel": (18, 23, 32),
+        "onclent_nav": (23, 29, 40),
+        "onclent_nav_hover": (44, 59, 79),
+        "onclent_nav_pressed": (31, 44, 63),
+        "onclent_play": (45, 118, 219),
+        "onclent_play_hover": (65, 143, 244),
+        "onclent_play_pressed": (33, 92, 180),
+    }
+    for name, color in surfaces.items():
+        png(ROOT / "textures" / "ui" / f"{name}.png", 16, 16, bytes(color) * 256)
     icon = bytearray()
     for y in range(128):
         for x in range(128):
@@ -118,15 +130,16 @@ def main() -> None:
         json.loads(path.read_text(encoding="utf-8"))
     out = ROOT / "dist" / "onclent-plus-meadow.mcpack"
     out.parent.mkdir(exist_ok=True)
-    files = [ROOT / "manifest.json", ROOT / "pack_icon.png", ROOT / "LICENSE", ROOT / "ui" / "start_screen.json", *sorted((ROOT / "textures" / "ui").glob("panorama_*.png")), *sorted((ROOT / "textures" / "ui").glob("panoramahdr*.hdr"))]
+    files = [ROOT / "manifest.json", ROOT / "pack_icon.png", ROOT / "LICENSE", ROOT / "ui" / "start_screen.json", *sorted((ROOT / "textures" / "ui").glob("panorama_*.png")), *sorted((ROOT / "textures" / "ui").glob("panoramahdr*.hdr")), *sorted((ROOT / "textures" / "ui").glob("onclent_*.png"))]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as pack:
         for path in files:
             pack.write(path, path.relative_to(ROOT).as_posix())
     with zipfile.ZipFile(out) as pack:
         assert pack.testzip() is None
         assert "manifest.json" in pack.namelist()
-        assert len(pack.namelist()) == 22
-    print(f"Built {out.name}: {out.stat().st_size} bytes, 22 validated files")
+        assert len(pack.namelist()) == 29
+        assert json.loads(pack.read("manifest.json"))["header"]["version"] == [0, 3, 0]
+    print(f"Built {out.name}: {out.stat().st_size} bytes, 29 validated files")
 
 
 if __name__ == "__main__":

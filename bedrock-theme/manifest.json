@@ -1,21 +1,35 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Onclent Plus — Meadow Menu (Experimental)",
-    "description": "Meadow lobby with native player preview and friends controls. Original PNG/HDR panorama art. Experimental JSON UI compatibility.",
+    "name": "Onclent Plus \u2014 Meadow Menu (Experimental)",
+    "description": "Reference-inspired biome menu with native player preview, Play, Wardrobe, Marketplace, Settings and Friends. Experimental JSON UI compatibility.",
     "uuid": "f196d1a2-c126-4bf8-9943-6c655b08a26b",
-    "version": [0, 2, 1],
-    "min_engine_version": [1, 21, 0]
+    "version": [
+      0,
+      3,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      0
+    ]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "a363dd9b-bcd2-4f22-83a1-f45450ed04b5",
-      "version": [0, 2, 1]
+      "version": [
+        0,
+        3,
+        0
+      ]
     }
   ],
   "metadata": {
-    "authors": ["Onclent Plus contributors"],
+    "authors": [
+      "Onclent Plus contributors"
+    ],
     "license": "MIT"
   }
 }

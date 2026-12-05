@@ -1,5 +1,21 @@
 # Validation
 
+## Optional Java modules (2026-12-05)
+
+All eleven focused release tests passed: six core tests in `java_modules::tests` and five offscreen tests in `view::app::cluster::module_packs::tests`. Core coverage includes supported instance/version constraints, official URL origins, pinned integrity checks, duplicate and conflicting manifests (including recursive nested archives), and staging names/overwrite prevention. UI coverage includes the compact default, layout at widths 320/640/1000, disabled and enabled simulated clicks, failed import receipts and recognition of disabled installed files. The 320- and 640-pixel rendered snapshots were visually inspected. Events remain inside the test renderer; the OS cursor is untouched.
+
+The release test build required exposing the existing `dev` module under `cfg(test)` as well as debug builds because an existing relocation test references it. Ordinary release configuration is unchanged. Both focused test groups report nonzero passing counts. The existing async_zip and Routable warnings remain.
+
+The official Baritone and Meteor artifacts were inspected and their compatibility metadata and hashes pinned. New installs use the existing package store import path with completion receipts and a stopped-instance guard. A complete live download/import transaction and actual in-game Baritone/Meteor behavior have not been exercised. Existing OneClient/bundle-enabled instances remain excluded; the initial supported target is an isolated custom Minecraft 26.3 Fabric instance without bundles. See [Java modules](JAVA-MODULES.md) for sources, setup and limitations.
+
+## Reference-inspired Bedrock menu (2026-12-05)
+
+Meadow v0.3.0 follows the supplied Java menu reference with dark top navigation, Minecraft's own skin preview and a blue native Play panel on the right. Play, Wardrobe, Marketplace, Settings and Friends retain native controls and actions; sign-in, account controls and the new-player flow remain game-owned. The original HDR meadow art is retained. This resource pack does not implement a walkable Java lobby, shared PolyPlus parties, Java account services or music controls.
+
+Independent static review approved the final archive: 29 unique CRC-valid entries matching source, version/UUID checks and SHA-256 `d875990cbcddb2f9f55d24403bee2963ad103f88d2fc2e31d6172a75f4a22607`. Native button and visibility bindings resolve against installed v26.65 definitions. Explicit layout regions fit 320×180, 640×360 and 960×540 logical canvases; a conservative allowance for inherited paper-doll offsets clears the 30-pixel header. Native dynamic Friends/account bounds, translations, actual rendering, controller focus and button interaction remain untested in this version.
+
+With Minecraft confirmed closed, the existing active Meadow installation was backed up and updated to 0.3.0 in the background. All 29 installed files were verified against the reviewed archive. Only the existing Meadow global-resource entry changed from 0.2.1 to 0.3.0; other entries were preserved. No game was launched and no OS cursor, keyboard or focus automation was used. These installation checks do not establish in-game behavior.
+
 ## Instances integration (2026-12-05)
 
 The separate Bedrock navigation link is removed. Instances has All, OneClient, Custom, Modpacks and Bedrock categories. All shows detected Windows editions with Play and Manage controls; Manage selects the embedded Bedrock panel with Play, Add-ons and Appearance. Shared search filters installed edition names, alphabetical sorting applies in All, and Java loader filters exclude Bedrock entries. The legacy Bedrock route remains usable and highlights Instances.
@@ -8,7 +24,7 @@ The release build passed with `cargo build --release --locked -p oneclient_app -
 
 All eight focused offscreen tests passed: six in `view::app::bedrock::tests` and two in `view::app::clusters::page::tests`. They cover edition search, Manage selection, add-on search submission, section tabs, category layout and switching at widths 320/480/640/1000, and sidebar predicates. These tests mount controls and helpers rather than the complete application; live provider calls and actual game launch/import were not repeated for this navigation change.
 
-Installed-package discovery found Minecraft for Windows 1.26.6501.0 and Preview 1.27.20.0. This change does not create isolated Bedrock game directories or alter the in-game menu. The requested menu redesign awaits the user's reference screenshot. No OS cursor, keyboard, focus or game launch automation is used for this update.
+Installed-package discovery found Minecraft for Windows 1.26.6501.0 and Preview 1.27.20.0. This navigation change does not create isolated Bedrock game directories. The separate v0.3.0 theme above follows the supplied Java menu reference. No OS cursor, keyboard, focus or game launch automation is used for this update.
 
 ## Windows build
 

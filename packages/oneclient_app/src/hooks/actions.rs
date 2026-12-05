@@ -1193,6 +1193,11 @@ impl Actions {
     }
 
     fn launch_with(&self, cluster_id: ClusterId, extra_jvm_arg: Option<String>) {
+        if cluster_writing(cluster_id) {
+            self.notify("Wait for the current mod import to finish before launching.")
+                .send();
+            return;
+        }
         if let Some((title, body)) = cluster_busy(cluster_id) {
             self.notify(title).body(body).send();
             return;
@@ -1546,15 +1551,54 @@ impl Actions {
     }
 
     pub fn import_local_files(&self, cluster_id: ClusterId, files: Vec<(PathBuf, ContentType)>) {
-        if files.is_empty() || self.refuse_during_update_check(cluster_id) {
+        self.import_local_files_impl(cluster_id, files, false, |_| {});
+    }
+
+    /// Imports into a stopped instance, then delivers its receipt after query refresh.
+    pub fn import_local_files_with_result(
+        &self,
+        cluster_id: ClusterId,
+        files: Vec<(PathBuf, ContentType)>,
+        completed: impl FnOnce(Result<(), String>) + 'static,
+    ) {
+        self.import_local_files_impl(cluster_id, files, true, completed);
+    }
+
+    fn import_local_files_impl(
+        &self,
+        cluster_id: ClusterId,
+        files: Vec<(PathBuf, ContentType)>,
+        require_stopped: bool,
+        completed: impl FnOnce(Result<(), String>) + 'static,
+    ) {
+        if files.is_empty() {
+            completed(Err(t("oneclient.actions.local_import.nothing_read").to_string()));
             return;
         }
+        if self.refuse_during_update_check(cluster_id) {
+            completed(Err("Wait for the instance update check to finish, then try again.".into()));
+            return;
+        }
+        if require_stopped {
+            let game = &self.station.peek().game;
+            if game.is_launch_pending(cluster_id) || game.is_active(cluster_id) {
+                completed(Err("Close this instance before adding modules.".into()));
+                return;
+            }
+        }
 
+        // These synchronous UI-thread checks and claim serialize against launch_with.
         let write = ClusterWrite::take(cluster_id);
         let router = freya::router::RouterContext::try_get();
         spawn_global(async move {
             let _write = write;
-            let Ok(state) = launcher::state() else { return };
+            let state = match launcher::state() {
+                Ok(state) => state,
+                Err(err) => {
+                    completed(Err(err.to_string()));
+                    return;
+                }
+            };
             let events = state.services.events.clone();
             let imported = off_ui({
                 let state = state.clone();
@@ -1585,6 +1629,13 @@ impl Actions {
 
             match imported {
                 Ok((report, deferred)) => {
+                    let receipt = if let Some((_, err)) = report.failed.first() {
+                        Err(err.to_string())
+                    } else if report.imported.is_empty() {
+                        Err(t("oneclient.actions.local_import.nothing_read").to_string())
+                    } else {
+                        Ok(())
+                    };
                     notify_import(
                         &events,
                         &report,
@@ -1614,12 +1665,17 @@ impl Actions {
                             let _ = router.push(mods);
                         }
                     }
+                    completed(receipt);
                 }
-                Err(err) => events
-                    .notify(t("oneclient.actions.import_failed"))
-                    .body(err.to_string())
-                    .error()
-                    .send(),
+                Err(err) => {
+                    let message = err.to_string();
+                    events
+                        .notify(t("oneclient.actions.import_failed"))
+                        .body(message.clone())
+                        .error()
+                        .send();
+                    completed(Err(message));
+                }
             }
         });
     }

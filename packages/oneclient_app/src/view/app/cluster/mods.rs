@@ -92,7 +92,8 @@ impl Component for ClusterMods {
             }
         }
         let identity = |item: &PackageEntry| {
-            (!item.author.is_empty()).then(|| (item.name.to_lowercase(), item.author.to_lowercase()))
+            (!item.author.is_empty())
+                .then(|| (item.name.to_lowercase(), item.author.to_lowercase()))
         };
         let mut folded = HashSet::new();
         for i in 0..items.len() {
@@ -123,22 +124,28 @@ impl Component for ClusterMods {
         });
 
         cluster_content()
+            .content(Content::Flex)
             .child(ModsFolderSync {
                 cluster_id: self.cluster_id,
                 folder: oneclient_common::paths::cluster_mods_dir(&cluster.folder_name).ok(),
             })
+            .child(super::module_packs::ModulePacks {
+                cluster_id: self.cluster_id,
+            })
             .child(
-                PackageManager::new(
-                    t("oneclient.cluster.mods.title"),
-                    t("oneclient.cluster.package_manager.noun.mod.other"),
-                    "mod",
-                    ContentType::Mod,
-                    self.cluster_id,
-                    items,
-                    all_categories,
-                )
-                .bisecting(bisect.is_some())
-                .into_element(),
+                rect().width(Size::fill()).height(Size::flex(1.)).child(
+                    PackageManager::new(
+                        t("oneclient.cluster.mods.title"),
+                        t("oneclient.cluster.package_manager.noun.mod.other"),
+                        "mod",
+                        ContentType::Mod,
+                        self.cluster_id,
+                        items,
+                        all_categories,
+                    )
+                    .bisecting(bisect.is_some())
+                    .into_element(),
+                ),
             )
             .into_element()
     }

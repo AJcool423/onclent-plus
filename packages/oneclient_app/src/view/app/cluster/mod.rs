@@ -9,6 +9,7 @@ mod folder_list;
 mod imported_modpacks;
 mod modpack_settings;
 mod mods;
+mod module_packs;
 mod process_logs;
 mod screenshots;
 mod shaders;

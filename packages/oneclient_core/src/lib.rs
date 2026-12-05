@@ -1,6 +1,6 @@
 #![recursion_limit = "256"]
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub mod dev;
 
 pub mod bedrock;
@@ -11,6 +11,7 @@ pub mod disable_warnings;
 mod error;
 pub mod game;
 pub mod images;
+pub mod java_modules;
 mod java_store;
 pub mod logger;
 pub mod migration;
