@@ -27,6 +27,7 @@ use crate::utils::{
     ClusterGroups, GridSelection, ReleaseLine, default_line, default_loader, default_version_key,
     format_duration, line_title, resolve_cluster, sort_clusters_for_home, split_clusters,
 };
+use crate::view::app::bedrock::{BedrockInstallations, BedrockPanel};
 use crate::view::app::clusters::CreateInstanceModal;
 use crate::view::app::{launch_button_state, launch_syncing, use_shared_dir_taken};
 
@@ -41,7 +42,7 @@ const MAX_ROW_WIDTH_PX: f32 = 480.;
 const SIDEBAR_WIDTH_PX: f32 = 360.;
 const COMPACT_SIDEBAR_WIDTH_PX: f32 = 300.;
 const COMPACT_BELOW_PX: f32 = 1000.;
-const INLINE_SEARCH_MIN_PX: f32 = 700.;
+const INLINE_SEARCH_MIN_PX: f32 = 1000.;
 const SEARCH_WIDTH_PX: f32 = 220.;
 const TOOLBAR_HEIGHT_PX: f32 = 44.;
 const ART_MAX_HEIGHT_PX: f32 = 200.;
@@ -53,14 +54,16 @@ pub(crate) enum Filter {
     OneClient,
     Custom,
     Modpacks,
+    Bedrock,
 }
 
 impl Filter {
-    pub(crate) const ALL: [Filter; 4] = [
+    pub(crate) const ALL: [Filter; 5] = [
         Filter::All,
         Filter::OneClient,
         Filter::Custom,
         Filter::Modpacks,
+        Filter::Bedrock,
     ];
 
     pub(crate) fn shows(self, section: Filter) -> bool {
@@ -83,6 +86,7 @@ impl Filter {
             Filter::OneClient => "OneClient",
             Filter::Custom => t("oneclient.clusters.page.filter.custom"),
             Filter::Modpacks => t("oneclient.clusters.page.filter.modpacks"),
+            Filter::Bedrock => "Bedrock",
         }
     }
 }
@@ -165,30 +169,6 @@ impl Component for Clusters {
         // Newest version first
         let lines: Vec<ReleaseLine> = groups.keys().rev().copied().collect();
 
-        if lines.is_empty() && instances.is_empty() {
-            return rect()
-                .vertical()
-                .width(Size::fill())
-                .height(Size::fill())
-                .overflow(Overflow::Clip)
-                .padding(PAGE_PADDING)
-                .spacing(24.)
-                .child(page_header(show_create))
-                .child(
-                    rect()
-                        .vertical()
-                        .width(Size::fill())
-                        .main_align(Alignment::Center)
-                        .child(
-                            label()
-                                .text(t("oneclient.clusters.page.syncing"))
-                                .font_size(text_size(16.))
-                                .color(colors::fg_secondary()),
-                        ),
-                )
-                .maybe_child(create_modal(show_create));
-        }
-
         let active_cluster = active_id
             .read()
             .and_then(|id| clusters.iter().find(|c| c.id == id).cloned());
@@ -202,12 +182,15 @@ impl Component for Clusters {
         };
 
         if selected.read().is_none() {
-            *selected.write() = match active_cluster.as_ref() {
+            let initial = match active_cluster.as_ref() {
                 Some(cluster) if cluster.is_isolated() => Some(GridSelection::Instance(cluster.id)),
                 other => default_line(&groups, other.cloned())
                     .map(GridSelection::Line)
                     .or_else(fallback),
             };
+            if initial.is_some() {
+                *selected.write() = initial;
+            }
         }
 
         let current = (*selected.read())
@@ -255,7 +238,12 @@ impl Component for Clusters {
         } else {
             SIDEBAR_WIDTH_PX
         };
-        let main_w = body_w - sidebar_w - COLUMN_GAP_PX;
+        let show_java_sidebar = show_java_sidebar(*filter.read(), !clusters.is_empty());
+        let main_w = if show_java_sidebar {
+            body_w - sidebar_w - COLUMN_GAP_PX
+        } else {
+            body_w
+        };
         let grid = *layout.read() == ViewLayout::Grid;
         let (columns, item_height, gap) = if grid {
             (
@@ -270,7 +258,7 @@ impl Component for Clusters {
                 ROW_GAP_PX,
             )
         };
-        let inline_search = main_w >= INLINE_SEARCH_MIN_PX;
+        let inline_search = body_w >= INLINE_SEARCH_MIN_PX;
 
         let active_filter = *filter.read();
         let needle = query.read().trim().to_lowercase();
@@ -301,12 +289,12 @@ impl Component for Clusters {
             .child(filter_menu(&available_loaders, loaders, sort))
             .child(layout_toggle(layout))
             .into_element();
-        let nothing_shown =
-            shown_lines.is_empty() && shown_custom.is_empty() && shown_packs.is_empty();
-
-        let tabs = Filter::ALL.map(|value| {
-            TabItem::new(value.label(), active_filter == value).on_press(move |_| filter.set(value))
-        });
+        // A Java loader filter excludes Bedrock; search still matches installed edition names.
+        let show_bedrock = active_filter.shows(Filter::Bedrock) && picked_loaders.is_empty();
+        let nothing_shown = !show_bedrock
+            && shown_lines.is_empty()
+            && shown_custom.is_empty()
+            && shown_packs.is_empty();
 
         let active_cluster = clusters
             .iter()
@@ -389,99 +377,182 @@ impl Component for Clusters {
             _ => sidebar_error(sidebar_w),
         };
 
+        let content = if active_filter == Filter::Bedrock {
+            BedrockPanel {
+                embedded: true,
+                search: needle.clone(),
+            }
+            .into_element()
+        } else {
+            rect()
+                .horizontal()
+                .width(Size::fill())
+                .height(Size::flex(1.))
+                .content(Content::Flex)
+                .spacing(COLUMN_GAP_PX)
+                .child(
+                    rect()
+                        .vertical()
+                        .width(Size::flex(1.))
+                        .height(Size::fill())
+                        .content(Content::Flex)
+                        .child(
+                            ScrollArea::new()
+                                .width(Size::fill())
+                                .height(Size::flex(1.0))
+                                .scrollbar_gutter(true)
+                                .spacing(22.)
+                                .append_children((!shown_lines.is_empty()).then(|| {
+                                    section(
+                                        "OneClient",
+                                        t("oneclient.clusters.page.section.oneclient"),
+                                        fixed_grid(line_cards, columns, item_height, gap),
+                                    )
+                                }))
+                                .append_children(
+                                    [
+                                        (
+                                            t("oneclient.clusters.page.section.custom"),
+                                            t("oneclient.clusters.page.section.custom_caption"),
+                                            &shown_custom,
+                                        ),
+                                        (
+                                            t("oneclient.clusters.page.section.modpacks"),
+                                            t("oneclient.clusters.page.section.modpacks_caption"),
+                                            &shown_packs,
+                                        ),
+                                    ]
+                                    .into_iter()
+                                    .filter(|(_, _, list)| !list.is_empty())
+                                    .map(
+                                        |(title, caption, list)| {
+                                            section(
+                                                title,
+                                                caption,
+                                                fixed_grid(
+                                                    instance_rows(list),
+                                                    columns,
+                                                    item_height,
+                                                    gap,
+                                                ),
+                                            )
+                                        },
+                                    ),
+                                )
+                                .append_children(show_bedrock.then(|| {
+                                    section(
+                                        "Bedrock",
+                                        "Minecraft for Windows · installed editions",
+                                        BedrockInstallations {
+                                            search: needle.clone(),
+                                            name_desc: match sort_by {
+                                                Sort::NameAsc => Some(false),
+                                                Sort::NameDesc => Some(true),
+                                                _ => None,
+                                            },
+                                            on_manage: Some(EventHandler::new(move |_| {
+                                                filter.set(Filter::Bedrock)
+                                            })),
+                                        }
+                                        .into_element(),
+                                    )
+                                }))
+                                .append_children(nothing_shown.then(|| {
+                                    label()
+                                        .text(t("oneclient.clusters.page.no_matches"))
+                                        .font_size(text_size(13.))
+                                        .color(colors::fg_secondary())
+                                        .into_element()
+                                })),
+                        ),
+                )
+                .maybe_child(show_java_sidebar.then_some(sidebar))
+                .into_element()
+        };
+
         rect()
             .vertical()
             .width(Size::fill())
             .height(Size::fill())
             .overflow(Overflow::Clip)
             .padding(PAGE_PADDING)
-            .child(
+            .content(Content::Flex)
+            .spacing(18.)
+            .on_sized(move |event: Event<SizedEventData>| {
+                let width = event.data().area.width() - PAGE_PADDING.left() - PAGE_PADDING.right();
+                if (width - *body_width.peek()).abs() > 0.5 {
+                    *body_width.write() = width;
+                }
+            })
+            .child(page_header(show_create))
+            .child(instances_toolbar(
+                filter,
+                query,
+                body_w,
+                inline_search.then(|| {
+                    if active_filter == Filter::Bedrock {
+                        rect().into_element()
+                    } else {
+                        filters.clone()
+                    }
+                }),
+            ))
+            .maybe_child((!inline_search).then(|| {
                 rect()
                     .horizontal()
                     .width(Size::fill())
-                    .height(Size::fill())
                     .content(Content::Flex)
-                    .spacing(COLUMN_GAP_PX)
-                    .on_sized(move |event: Event<SizedEventData>| {
-                        let width = event.data().area.width();
-                        if (width - *body_width.peek()).abs() > 0.5 {
-                            *body_width.write() = width;
-                        }
-                    })
-                    .child(
-                        rect()
-                            .vertical()
-                            .width(Size::flex(1.0))
-                            .height(Size::fill())
-                            .content(Content::Flex)
-                            .spacing(18.)
-                            .child(page_header(show_create))
-                            .child(toolbar(tabs, query, inline_search.then(|| filters.clone())))
-                            .maybe_child((!inline_search).then(|| {
-                                rect()
-                                    .horizontal()
-                                    .width(Size::fill())
-                                    .content(Content::Flex)
-                                    .spacing(8.)
-                                    .child(search_input(query, Size::flex(1.)))
-                                    .child(filters)
-                                    .into_element()
-                            }))
-                            .child(
-                                ScrollArea::new()
-                                    .width(Size::fill())
-                                    .height(Size::flex(1.0))
-                                    .scrollbar_gutter(true)
-                                    .spacing(22.)
-                                    .append_children((!shown_lines.is_empty()).then(|| {
-                                        section(
-                                            "OneClient",
-                                            t("oneclient.clusters.page.section.oneclient"),
-                                            fixed_grid(line_cards, columns, item_height, gap),
-                                        )
-                                    }))
-                                    .append_children(
-                                        [
-                                            (
-                                                t("oneclient.clusters.page.section.custom"),
-                                                t("oneclient.clusters.page.section.custom_caption"),
-                                                &shown_custom,
-                                            ),
-                                            (
-                                                t("oneclient.clusters.page.section.modpacks"),
-                                                t("oneclient.clusters.page.section.modpacks_caption"),
-                                                &shown_packs,
-                                            ),
-                                        ]
-                                        .into_iter()
-                                        .filter(|(_, _, list)| !list.is_empty())
-                                        .map(
-                                            |(title, caption, list)| {
-                                                section(
-                                                    title,
-                                                    caption,
-                                                    fixed_grid(
-                                                        instance_rows(list),
-                                                        columns,
-                                                        item_height,
-                                                        gap,
-                                                    ),
-                                                )
-                                            },
-                                        ),
-                                    )
-                                    .append_children(nothing_shown.then(|| {
-                                        label()
-                                            .text(t("oneclient.clusters.page.no_matches"))
-                                            .font_size(text_size(13.))
-                                            .color(colors::fg_secondary())
-                                            .into_element()
-                                    })),
-                            ),
-                    )
-                    .child(sidebar),
-            )
+                    .spacing(8.)
+                    .child(search_input(query, Size::flex(1.)))
+                    .maybe_child((active_filter != Filter::Bedrock).then_some(filters))
+                    .into_element()
+            }))
+            .child(content)
             .maybe_child(create_modal(show_create))
+    }
+}
+
+fn show_java_sidebar(filter: Filter, has_java_instances: bool) -> bool {
+    filter != Filter::Bedrock && has_java_instances
+}
+
+fn category_items(mut filter: State<Filter>) -> [TabItem; 5] {
+    let active = *filter.read();
+    Filter::ALL.map(|value| {
+        TabItem::new(value.label(), active == value).on_press(move |_| filter.set(value))
+    })
+}
+
+fn instances_toolbar(
+    filter: State<Filter>,
+    query: State<String>,
+    width: f32,
+    inline_filters: Option<Element>,
+) -> Element {
+    if width < 420. {
+        // Two native tab rows retain readable labels at narrow window widths.
+        rect()
+            .vertical()
+            .width(Size::fill())
+            .height(Size::px(80.))
+            .border(bottom_border())
+            .child(
+                TabBar::new()
+                    .height(Size::px(40.))
+                    .spacing(16.)
+                    .font_size(text_size(13.))
+                    .tabs(category_items(filter).into_iter().take(3)),
+            )
+            .child(
+                TabBar::new()
+                    .height(Size::px(40.))
+                    .spacing(16.)
+                    .font_size(text_size(13.))
+                    .tabs(category_items(filter).into_iter().skip(3)),
+            )
+            .into_element()
+    } else {
+        toolbar(category_items(filter), query, inline_filters).into_element()
     }
 }
 
@@ -591,8 +662,8 @@ pub(crate) fn toolbar(
             TabBar::new()
                 .width(Size::auto())
                 .height(Size::fill())
-                .spacing(24.)
-                .font_size(text_size(14.))
+                .spacing(16.)
+                .font_size(text_size(13.))
                 .tabs(tabs),
         )
         .child(rect().width(Size::flex(1.0)))
@@ -1056,4 +1127,67 @@ fn sidebar_error(width: f32) -> Element {
                 .color(colors::fg_secondary()),
         )
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freya_testing::prelude::*;
+    use std::time::Duration;
+
+    #[test]
+    fn five_instance_categories_fit_and_switch_without_java_instances() {
+        for width in [320., 480., 640., 1000.] {
+            let app = move || {
+                let filter = consume_context::<State<Filter>>();
+                let query = use_state(String::new);
+                rect()
+                    .vertical()
+                    .width(Size::fill())
+                    .padding(PAGE_PADDING)
+                    .child(instances_toolbar(filter, query, width - 56., None))
+            };
+            let (mut runner, filter) = TestingRunner::new(
+                app,
+                (width, 180.).into(),
+                |runner| runner.provide_root_context(|| State::create(Filter::All)),
+                1.,
+            );
+            runner.poll_n(Duration::ZERO, 3);
+            for expected in Filter::ALL {
+                let text = expected.label();
+                let bounds = runner
+                    .find(|node, element| {
+                        Label::try_downcast(element)
+                            .filter(|label| label.text.as_ref() == text)
+                            .map(|_| node.layout().area)
+                    })
+                    .expect("Instances category remains available without Java clusters");
+                assert!(
+                    bounds.origin.x >= 28. && bounds.origin.x + bounds.size.width <= width - 28.,
+                    "Clipped category {text}: {bounds:?}"
+                );
+                assert!(
+                    bounds.size.height <= 30.,
+                    "Wrapped category {text}: {bounds:?}"
+                );
+                runner.click_cursor((
+                    f64::from(bounds.origin.x + bounds.size.width / 2.),
+                    f64::from(bounds.origin.y + bounds.size.height / 2.),
+                ));
+                runner.poll_n(Duration::ZERO, 3);
+                runner.run_in(|| assert!(*filter.peek() == expected));
+            }
+        }
+    }
+
+    #[test]
+    fn bedrock_and_empty_java_hide_java_details() {
+        assert!(!show_java_sidebar(Filter::All, false));
+        assert!(!show_java_sidebar(Filter::Bedrock, false));
+        assert!(!show_java_sidebar(Filter::Bedrock, true));
+        assert!(show_java_sidebar(Filter::All, true));
+        assert!(Filter::All.shows(Filter::Bedrock));
+        assert!(!Filter::Custom.shows(Filter::Bedrock));
+    }
 }

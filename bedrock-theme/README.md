@@ -7,7 +7,7 @@ This is an optional cosmetic pack. It preserves Minecraft's native Play, Friends
 ## Build and import
 
 1. Run `py -3 generate_art.py` from this directory. Python's standard library generates all artwork and builds `dist/onclent-plus-meadow.mcpack`.
-2. Close Minecraft. In Onclent Plus, use **Bedrock → Appearance → Import theme** (or **Add-ons → Import file** for a custom `.mcpack`).
+2. Close Minecraft. In Onclent Plus, use **Instances → Bedrock → Appearance → Import theme** (or **Add-ons → Import file** for a custom `.mcpack`).
 3. Wait for Minecraft to report successful import.
 4. Open Minecraft Settings → Global Resources → My Packs; select **Onclent Plus — Meadow Menu (Experimental)** and activate it. Importing alone does not activate a resource pack. When updating an active older version, deactivate it first, then activate the newly imported version; Minecraft may retain the old active-version reference.
 5. Restart Minecraft to check the title screen. Disable this pack in Global Resources to restore the previous appearance.

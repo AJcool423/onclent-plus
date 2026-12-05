@@ -1,5 +1,15 @@
 # Validation
 
+## Instances integration (2026-12-05)
+
+The separate Bedrock navigation link is removed. Instances has All, OneClient, Custom, Modpacks and Bedrock categories. All shows detected Windows editions with Play and Manage controls; Manage selects the embedded Bedrock panel with Play, Add-ons and Appearance. Shared search filters installed edition names, alphabetical sorting applies in All, and Java loader filters exclude Bedrock entries. The legacy Bedrock route remains usable and highlights Instances.
+
+The release build passed with `cargo build --release --locked -p oneclient_app --features personal-bedrock` in 2m 35s. Existing async_zip deprecation and Routable derive warnings remain. Read-only code review approved the final changes, including empty Java-instance handling, responsive category layout and installed-game download gating.
+
+All eight focused offscreen tests passed: six in `view::app::bedrock::tests` and two in `view::app::clusters::page::tests`. They cover edition search, Manage selection, add-on search submission, section tabs, category layout and switching at widths 320/480/640/1000, and sidebar predicates. These tests mount controls and helpers rather than the complete application; live provider calls and actual game launch/import were not repeated for this navigation change.
+
+Installed-package discovery found Minecraft for Windows 1.26.6501.0 and Preview 1.27.20.0. This change does not create isolated Bedrock game directories or alter the in-game menu. The requested menu redesign awaits the user's reference screenshot. No OS cursor, keyboard, focus or game launch automation is used for this update.
+
 ## Windows build
 
 2026-12-02: the combined Windows release build with Meadow v0.2.1 and updated Appearance copy passed with `cargo build --release --locked -p oneclient_app --features personal-bedrock`. The build completed in 2m 34s with existing async_zip deprecation and Routable derive warnings. Public Actions execution is not yet verified.

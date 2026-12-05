@@ -146,7 +146,7 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
     let route = use_route::<Route>();
     let stack = use_home_stack();
     let over_art = home_page_in_view(&route, stack);
-    let on_versions = route == Route::Clusters {}
+    let on_versions = matches!(route, Route::Clusters {} | Route::Bedrock {})
         || (matches!(route, Route::Home {}) && stack.is_some_and(|s| *s.on_versions.read()));
     let browse_target = browse_target();
 
@@ -182,12 +182,6 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
             ),
             target: NavTarget::Route(browse_target),
             nav_label: t("oneclient.components.navbar.browse"),
-            over_art,
-        })
-        .child(NavLink {
-            active: route == Route::Bedrock {},
-            target: NavTarget::Route(Route::Bedrock {}),
-            nav_label: "Bedrock",
             over_art,
         })
         .child(NavLink {

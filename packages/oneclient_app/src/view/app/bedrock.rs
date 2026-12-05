@@ -20,6 +20,22 @@ enum Section {
 
 impl Component for Bedrock {
     fn render(&self) -> impl IntoElement {
+        BedrockPanel {
+            embedded: false,
+            search: String::new(),
+        }
+    }
+}
+
+/// Shared instance details used by Instances and the legacy Bedrock route.
+#[derive(PartialEq)]
+pub(crate) struct BedrockPanel {
+    pub(crate) embedded: bool,
+    pub(crate) search: String,
+}
+
+impl Component for BedrockPanel {
+    fn render(&self) -> impl IntoElement {
         let dispatch = use_dispatch();
         let navigator = RouterContext::get();
         let key = use_settings_snapshot().settings.curseforge_api_key.clone();
@@ -36,9 +52,14 @@ impl Component for Bedrock {
         let status = use_state(String::new);
         let pending_import = use_state(|| None::<std::path::PathBuf>);
         let mut installations = use_state(Vec::<Installation>::new);
-        let mut detection = use_state(|| "Checking installed Minecraft editions…".to_string());
 
         use_hook(move || {
+            // Keep download/import disabled until an installed edition is detected.
+            spawn(async move {
+                if let Ok(found) = bedrock::installations().await {
+                    installations.set(found);
+                }
+            });
             if api_key
                 .read()
                 .as_ref()
@@ -46,58 +67,7 @@ impl Component for Bedrock {
             {
                 load_catalog(String::new(), 0, api_key, results, loading);
             }
-            spawn(async move {
-                match bedrock::installations().await {
-                    Ok(found) => {
-                        detection.set(if found.is_empty() {
-                            "Install Minecraft for Windows through Xbox or Microsoft Store to play."
-                                .into()
-                        } else {
-                            "Your installed editions".into()
-                        });
-                        installations.set(found);
-                    }
-                    Err(error) => detection.set(error),
-                }
-            });
         });
-
-        let mut launchers = rect().vertical().width(Size::fill()).spacing(10.);
-        for installation in installations.read().iter() {
-            let name = installation.name.clone();
-            let installation = installation.clone();
-            let mut status = status;
-            let is_preview = name.contains("Preview");
-            let play = Button::new()
-                .text(if is_preview { "Play Preview" } else { "Play" })
-                .on_press(move |_| match bedrock::launch(&installation) {
-                    Ok(()) => status.set("Launch requested through Windows.".into()),
-                    Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
-                });
-            launchers = launchers.child(
-                panel()
-                    .horizontal()
-                    .content(Content::Flex)
-                    .cross_align(Alignment::Center)
-                    .child(
-                        rect()
-                            .vertical()
-                            .width(Size::flex(1.))
-                            .spacing(4.)
-                            .child(heading(&name, 16.))
-                            .child(note(if is_preview {
-                                "Preview edition"
-                            } else {
-                                "Bedrock Edition · Windows"
-                            })),
-                    )
-                    .child(if is_preview {
-                        play.secondary()
-                    } else {
-                        play.primary()
-                    }),
-            );
-        }
 
         let mut catalog = rect().vertical().width(Size::fill()).spacing(12.);
         match &*results.read() {
@@ -149,9 +119,12 @@ impl Component for Bedrock {
         let mut content = rect()
             .vertical()
             .width(Size::fill())
-            .spacing(20.)
-            .padding(Gaps::new(12., 28., 28., 28.))
-            .child(heading("Bedrock", 24.))
+            .spacing(18.)
+            .maybe(!self.embedded, |content| {
+                content
+                    .padding(Gaps::new(12., 28., 28., 28.))
+                    .child(heading("Instances · Bedrock", 24.))
+            })
             .child(section_tabs(section));
 
         if !status.read().is_empty() {
@@ -170,9 +143,7 @@ impl Component for Bedrock {
 
         if section() == Section::Play {
             content = content
-                .child(heading("Ready to play", 18.))
-                .child(note(&detection.read()))
-                .child(launchers)
+                .child(BedrockInstallations { search: self.search.clone(), name_desc: None, on_manage: None })
                 .child(panel()
                     .child(heading("Make it yours", 16.))
                     .child(note("Find add-ons or import a .mcpack or .mcaddon file. Close Minecraft before importing, then enable packs in your world settings."))
@@ -391,6 +362,129 @@ impl Component for Bedrock {
                     .child(content),
             )
     }
+}
+
+/// Detects only installed Windows editions; rendering All never loads an add-on catalog.
+#[derive(PartialEq)]
+pub(crate) struct BedrockInstallations {
+    pub(crate) search: String,
+    pub(crate) name_desc: Option<bool>,
+    pub(crate) on_manage: Option<EventHandler<()>>,
+}
+
+impl Component for BedrockInstallations {
+    fn render(&self) -> impl IntoElement {
+        let mut installations = use_state(Vec::<Installation>::new);
+        let mut detection = use_state(|| "Checking installed Minecraft editions…".to_string());
+        let status = use_state(String::new);
+        use_hook(move || {
+            spawn(async move {
+                match bedrock::installations().await {
+                    Ok(found) => {
+                        detection.set(if found.is_empty() {
+                            "Install Minecraft for Windows through Xbox or Microsoft Store to play."
+                                .into()
+                        } else {
+                            "Installed Windows editions · add-ons are managed in Minecraft".into()
+                        });
+                        installations.set(found);
+                    }
+                    Err(error) => detection.set(error),
+                }
+            });
+        });
+        edition_list(
+            &installations.read(),
+            &detection.read(),
+            &self.search,
+            self.name_desc,
+            status,
+            self.on_manage.clone(),
+        )
+    }
+}
+
+fn edition_matches(installation: &Installation, search: &str) -> bool {
+    let search = search.trim().to_lowercase();
+    search.is_empty()
+        || format!("{} Bedrock Windows", installation.name)
+            .to_lowercase()
+            .contains(&search)
+}
+
+fn edition_list(
+    installations: &[Installation],
+    detection: &str,
+    search: &str,
+    name_desc: Option<bool>,
+    status: State<String>,
+    on_manage: Option<EventHandler<()>>,
+) -> Rect {
+    let mut editions = rect()
+        .vertical()
+        .width(Size::fill())
+        .spacing(10.)
+        .child(note(detection));
+    let mut matched = false;
+    let mut filtered: Vec<_> = installations
+        .iter()
+        .filter(|edition| edition_matches(edition, search))
+        .collect();
+    if let Some(descending) = name_desc {
+        filtered.sort_by_key(|edition| edition.name.to_lowercase());
+        if descending {
+            filtered.reverse();
+        }
+    }
+    for installation in filtered {
+        matched = true;
+        let name = installation.name.clone();
+        let installation = installation.clone();
+        let mut status = status;
+        let is_preview = name.contains("Preview");
+        let mut row = panel()
+            .horizontal()
+            .content(Content::Flex)
+            .cross_align(Alignment::Center)
+            .child(
+                rect()
+                    .vertical()
+                    .width(Size::flex(1.))
+                    .spacing(4.)
+                    .child(heading(&name, 15.))
+                    .child(note(if is_preview {
+                        "Preview edition · Windows"
+                    } else {
+                        "Bedrock Edition · Windows"
+                    })),
+            );
+        if let Some(manage) = on_manage.clone() {
+            row = row.child(
+                Button::new()
+                    .secondary()
+                    .text("Manage")
+                    .on_press(move |_| manage.call(())),
+            );
+        }
+        editions = editions.child(
+            row.child(
+                Button::new()
+                    .primary()
+                    .text(if is_preview { "Play Preview" } else { "Play" })
+                    .on_press(move |_| match bedrock::launch(&installation) {
+                        Ok(()) => status.set("Launch requested through Windows.".into()),
+                        Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
+                    }),
+            ),
+        );
+    }
+    if !matched && !search.is_empty() && !installations.is_empty() {
+        editions = editions.child(note("No installed Bedrock editions match your search."));
+    }
+    if !status.read().is_empty() {
+        editions = editions.child(note(&status.read()));
+    }
+    editions
 }
 
 fn load_catalog(
@@ -622,6 +716,62 @@ mod tests {
     use super::*;
     use freya_testing::prelude::*;
     use std::time::Duration;
+
+    #[test]
+    fn installed_edition_search_matches_release_preview_and_bedrock() {
+        let release = Installation {
+            name: "Minecraft for Windows".into(),
+            aumid: "release-fixture".into(),
+        };
+        let preview = Installation {
+            name: "Minecraft Preview".into(),
+            aumid: "preview-fixture".into(),
+        };
+        assert!(edition_matches(&release, " BEDROCK "));
+        assert!(edition_matches(&preview, "PREVIEW"));
+        assert!(!edition_matches(&release, "preview"));
+        assert!(!edition_matches(&preview, "dragon"));
+        assert!(edition_matches(&release, ""));
+    }
+
+    #[test]
+    fn installed_edition_manage_uses_local_callback_without_launching() {
+        let app = || {
+            let mut managed = consume_context::<State<bool>>();
+            let status = use_state(String::new);
+            edition_list(
+                &[Installation {
+                    name: "Minecraft for Windows".into(),
+                    aumid: "fixture-never-launched".into(),
+                }],
+                "Installed Windows editions",
+                "",
+                Some(false),
+                status,
+                Some(EventHandler::new(move |_| managed.set(true))),
+            )
+        };
+        let (mut runner, managed) = TestingRunner::new(
+            app,
+            (640., 200.).into(),
+            |runner| runner.provide_root_context(|| State::create(false)),
+            1.,
+        );
+        runner.poll_n(Duration::ZERO, 3);
+        let bounds = runner
+            .find(|node, element| {
+                Label::try_downcast(element)
+                    .filter(|label| label.text.as_ref() == "Manage")
+                    .map(|_| node.layout().area)
+            })
+            .expect("installed edition Manage action");
+        runner.click_cursor((
+            f64::from(bounds.origin.x + bounds.size.width / 2.),
+            f64::from(bounds.origin.y + bounds.size.height / 2.),
+        ));
+        runner.poll_n(Duration::ZERO, 3);
+        runner.run_in(|| assert!(*managed.peek()));
+    }
 
     #[test]
     fn section_tabs_fit_and_switch_without_os_input() {
