@@ -25,6 +25,7 @@ impl Component for Bedrock {
     fn render(&self) -> impl IntoElement {
         BedrockPanel {
             embedded: false,
+            addons_only: false,
             search: String::new(),
             grid: true,
             width: 800.,
@@ -36,6 +37,7 @@ impl Component for Bedrock {
 #[derive(PartialEq)]
 pub(crate) struct BedrockPanel {
     pub(crate) embedded: bool,
+    pub(crate) addons_only: bool,
     pub(crate) search: String,
     pub(crate) grid: bool,
     pub(crate) width: f32,
@@ -48,7 +50,12 @@ impl Component for BedrockPanel {
         let key = use_settings_snapshot().settings.curseforge_api_key.clone();
         let api_key = use_state(move || key);
         let mut provider = use_state(|| true);
-        let section = use_state(|| Section::Play);
+        let initial_section = if self.addons_only {
+            Section::Addons
+        } else {
+            Section::Play
+        };
+        let section = use_state(move || initial_section);
         let query = use_state(String::new);
         let mut submitted = use_state(String::new);
         let mut page = use_state(|| 0usize);
@@ -132,7 +139,11 @@ impl Component for BedrockPanel {
                     .padding(Gaps::new(12., 28., 28., 28.))
                     .child(heading("Instances · Bedrock", 24.))
             })
-            .child(section_tabs(section));
+            .child(if self.addons_only {
+                addon_tabs(section).into_element()
+            } else {
+                section_tabs(section).into_element()
+            });
 
         if !status.read().is_empty() {
             let mut feedback = panel().child(note(&status.read()));
@@ -411,7 +422,7 @@ impl Component for BedrockInstallations {
     }
 }
 
-fn edition_matches(installation: &Installation, search: &str) -> bool {
+pub(crate) fn edition_matches(installation: &Installation, search: &str) -> bool {
     let search = search.trim().to_lowercase();
     search.is_empty()
         || format!("{} Bedrock Windows", installation.name)
@@ -731,6 +742,19 @@ fn panel() -> freya::prelude::Rect {
         .background(colors::component_bg())
 }
 
+fn addon_tabs(mut section: State<Section>) -> TabBar {
+    TabBar::new()
+        .height(Size::px(40.))
+        .spacing(24.)
+        .font_size(13.)
+        .tabs([
+            TabItem::new("Add-ons", section() == Section::Addons)
+                .on_press(move |_| section.set(Section::Addons)),
+            TabItem::new("Installed", section() == Section::Installed)
+                .on_press(move |_| section.set(Section::Installed)),
+        ])
+}
+
 fn section_tabs(mut section: State<Section>) -> TabBar {
     TabBar::new()
         .height(Size::px(40.))
@@ -979,6 +1003,48 @@ mod tests {
                 runner.poll_n(Duration::ZERO, 3);
                 runner.run_in(|| assert!(*section.peek() == expected));
             }
+        }
+    }
+
+    #[test]
+    fn management_tabs_switch_without_a_second_play_page() {
+        let app = || {
+            rect()
+                .width(Size::fill())
+                .padding(22.)
+                .child(addon_tabs(consume_context::<State<Section>>()))
+        };
+        let (mut runner, section) = TestingRunner::new(
+            app,
+            (320., 100.).into(),
+            |runner| runner.provide_root_context(|| State::create(Section::Addons)),
+            1.,
+        );
+        runner.poll_n(Duration::ZERO, 3);
+        assert!(
+            runner
+                .find(|_, element| {
+                    Label::try_downcast(element)
+                        .filter(|l| l.text.as_ref() == "Play")
+                        .map(|_| ())
+                })
+                .is_none()
+        );
+        for (text, expected) in [
+            ("Installed", Section::Installed),
+            ("Add-ons", Section::Addons),
+        ] {
+            let bounds = runner
+                .find(|node, element| {
+                    Label::try_downcast(element)
+                        .filter(|l| l.text.as_ref() == text)
+                        .map(|_| node.layout().area)
+                })
+                .expect("management tab");
+            assert!(bounds.min_x() >= 22. && bounds.max_x() <= 298.);
+            runner.click_cursor((bounds.center().x.into(), bounds.center().y.into()));
+            runner.poll_n(Duration::ZERO, 3);
+            runner.run_in(|| assert!(*section.peek() == expected));
         }
     }
 

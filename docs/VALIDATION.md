@@ -1,5 +1,15 @@
 # Validation
 
+## Shared All grid and Bedrock details (2026-12-06)
+
+Bedrock detection now feeds the same visible-selection list and fixed grid as Java. All contains Java profiles and installed Windows editions together; Bedrock filters that grid instead of replacing it with a separate page. The shared search, loader filters, sorting and grid/list setting apply to Bedrock too. A Java loader filter excludes Bedrock. Selecting an edition preserves it when switching between All and Bedrock, and filtering out a selection picks an available card or clears the details slot.
+
+Bedrock uses the same details frame, artwork placement, typography and bottom Play action as Java. Manage add-ons opens the existing catalog, local import and installed-pack controls in a dialog with Add-ons and Installed tabs. The old nested Play page and promotional panels no longer appear in the Instances flow. Bedrock still uses the default Minecraft menu, and installed editions remain shared Windows installations rather than isolated profiles.
+
+Focused offscreen coverage exercises the production grid/body/sidebar helpers at widths 850 and 1200 in both layouts, selects Preview from All and invokes Manage add-ons without launching a game. Pure selection tests include Java and Bedrock together, category transitions, empty results, search, loader exclusion and name sorting. Additional controls tests cover all five category tabs at widths 320, 480, 640 and 1000, plus add-on management tabs without a duplicate Play tab. Grid and list snapshots were inspected. These checks do not mount the full authenticated app or repeat a live download, game launch or import; the OS cursor and running apps are untouched.
+
+All thirteen focused release tests passed: nine Bedrock UI tests and four Instances selection/UI tests. Only the existing async_zip deprecation and Routable derive warnings remain.
+
 ## Bedrock cards, default menu and built-in add-ons (2026-12-05)
 
 Bedrock release and Preview now reuse the Java `VersionCard` and `InstanceRow` components, including bundled offline artwork, selection, grid/list layout and shared typography. The Instances toolbar exposes the same layout switch for Bedrock. Selecting an edition does not launch it; Play remains explicit.

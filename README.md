@@ -4,7 +4,7 @@ A community fork of [Polyfrost OneClient](https://github.com/Polyfrost/OneLaunch
 
 ## In this build
 
-- One native Instances area for existing OneClient Java profiles and installed Minecraft for Windows / Preview. Find installed editions under **All** or **Bedrock**, with matching illustrated cards, grid/list views, and Play, Add-ons and Installed controls. Bedrock entries represent installed Windows editions, not isolated Java-style profiles.
+- One native Instances grid for existing OneClient Java profiles and installed Minecraft for Windows / Preview. **All** includes both editions alongside Java; **Bedrock** filters that same grid. Shared illustrated cards, list rows, selection and details-sidebar layout keep navigation consistent. Select a Bedrock card to **Play** or **Manage add-ons**, with browsing, import and installed packs in one dialog. Bedrock entries represent installed Windows editions, not isolated Java-style profiles.
 - Bedrock add-on search and downloads through the official CurseForge API, using your approved API key in **Settings → APIs**. Only importable `.mcpack` / `.mcaddon` files are shown; author distribution restrictions are respected.
 - Local `.mcpack` / `.mcaddon` import. Files are bounded and archive-checked, then handed directly to installed release Minecraft (or Preview when release is absent). Close Minecraft before importing; a saved pack can be retried without downloading again. Minecraft performs the actual import; enable packs in the appropriate world settings.
 - Links to CreativeMode, MCPEDL, ModBay and Bedrock Buddy, followed by local file import. These sites are website providers, not integrated search APIs.

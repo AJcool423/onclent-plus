@@ -4,14 +4,15 @@ use freya::prelude::*;
 use freya::router::RouterContext;
 use oneclient_common::domain::GameLoader;
 use oneclient_common::{VersionKey, parse_mc_version};
+use oneclient_core::bedrock::{self, Installation};
 use oneclient_core::clusters::Cluster;
 use oneclient_core::settings::ViewLayout;
 
 use crate::components::ClusterMenuTarget;
 use crate::components::{
     ART_PREVIEW_EDGE, Button, Dropdown, DynamicArt, FilterMenu, FilterOption, Icon, IconType,
-    InstanceRow, ScrollArea, Segment, SegmentedControl, TabBar, TabItem, TextInput, VersionCard,
-    open_folder_button,
+    InstanceRow, OverlayPopup, ScrollArea, Segment, SegmentedControl, TabBar, TabItem, TextInput,
+    VersionCard, open_folder_button,
 };
 use crate::hooks::{
     settled_or_loading, use_active_cluster_id, use_clusters, use_dispatch, use_game_snapshot,
@@ -27,7 +28,7 @@ use crate::utils::{
     ClusterGroups, GridSelection, ReleaseLine, default_line, default_loader, default_version_key,
     format_duration, line_title, resolve_cluster, sort_clusters_for_home, split_clusters,
 };
-use crate::view::app::bedrock::{BedrockInstallations, BedrockPanel};
+use crate::view::app::bedrock::{BedrockPanel, edition_matches};
 use crate::view::app::clusters::CreateInstanceModal;
 use crate::view::app::{launch_button_state, launch_syncing, use_shared_dir_taken};
 
@@ -150,12 +151,28 @@ pub struct Clusters;
 
 impl Component for Clusters {
     fn render(&self) -> impl IntoElement {
+        let mut editions = use_state(Vec::<Installation>::new);
+        let mut detection = use_state(|| "Checking installed Minecraft editions…".to_string());
+        let mut show_addons = use_state(|| false);
+        use_hook(move || {
+            spawn(async move {
+                match bedrock::installations().await {
+                    Ok(found) => {
+                        detection.set(if found.is_empty() {
+                            "Install Minecraft for Windows through Xbox or Microsoft Store to play Bedrock.".into()
+                        } else { String::new() });
+                        editions.set(found);
+                    }
+                    Err(error) => detection.set(error),
+                }
+            });
+        });
         let clusters_query = use_clusters();
         let active_id = use_active_cluster_id();
         let show_create = use_state(|| false);
         let mut selected = use_state(|| None::<GridSelection>);
         let mut selected_cluster = use_state(|| None::<i64>);
-        let mut filter = use_state(|| Filter::All);
+        let filter = use_state(|| Filter::All);
         let query = use_state(String::new);
         let loaders = use_state(Vec::<String>::new);
         let sort = use_state(|| Sort::RecentFirst);
@@ -166,101 +183,13 @@ impl Component for Clusters {
         let clusters = settled_or_loading(&clusters_query).unwrap_or_default();
 
         let (groups, instances) = split_clusters(&clusters);
-        // Newest version first
-        let lines: Vec<ReleaseLine> = groups.keys().rev().copied().collect();
-
         let active_cluster = active_id
             .read()
             .and_then(|id| clusters.iter().find(|c| c.id == id).cloned());
 
-        let fallback = || {
-            lines
-                .first()
-                .copied()
-                .map(GridSelection::Line)
-                .or_else(|| instances.first().map(|c| GridSelection::Instance(c.id)))
-        };
-
-        if selected.read().is_none() {
-            let initial = match active_cluster.as_ref() {
-                Some(cluster) if cluster.is_isolated() => Some(GridSelection::Instance(cluster.id)),
-                other => default_line(&groups, other.cloned())
-                    .map(GridSelection::Line)
-                    .or_else(fallback),
-            };
-            if initial.is_some() {
-                *selected.write() = initial;
-            }
-        }
-
-        let current = (*selected.read())
-            .filter(|sel| match sel {
-                GridSelection::Line(line) => groups.contains_key(line),
-                GridSelection::Instance(id) => instances.iter().any(|c| c.id == *id),
-                GridSelection::Bedrock(_) => false,
-            })
-            .or_else(fallback);
-
-        if *selected.read() != current {
-            *selected.write() = current;
-        }
-
-        let line = match current {
-            Some(GridSelection::Line(line)) => Some(line),
-            _ => None,
-        };
-
-        let clusters_for_line = line
-            .and_then(|line| groups.get(&line).cloned())
-            .unwrap_or_default();
-
-        if line.is_some() && selected_cluster.read().is_none() {
-            *selected_cluster.write() =
-                default_line_cluster(&clusters_for_line, active_cluster.as_ref());
-        }
-
-        let cluster = selected_cluster
-            .read()
-            .and_then(|id| clusters_for_line.iter().find(|c| c.id == id).cloned())
-            .or_else(|| clusters_for_line.first().cloned());
-
-        let instance = match current {
-            Some(GridSelection::Instance(id)) => instances.iter().find(|c| c.id == id).cloned(),
-            _ => None,
-        };
-
         let (packs, custom): (Vec<&Cluster>, Vec<&Cluster>) = instances
             .iter()
             .partition(|c| c.linked_modpack_hash.is_some());
-
-        let body_w = *body_width.read();
-        let sidebar_w = if body_w < COMPACT_BELOW_PX {
-            COMPACT_SIDEBAR_WIDTH_PX
-        } else {
-            SIDEBAR_WIDTH_PX
-        };
-        let show_java_sidebar = show_java_sidebar(*filter.read(), !clusters.is_empty());
-        let main_w = if show_java_sidebar {
-            body_w - sidebar_w - COLUMN_GAP_PX
-        } else {
-            body_w
-        };
-        let grid = *layout.read() == ViewLayout::Grid;
-        let (columns, item_height, gap) = if grid {
-            (
-                grid_columns_for_width(main_w, MAX_CARD_WIDTH_PX, CARD_GAP_PX),
-                CARD_HEIGHT_PX,
-                CARD_GAP_PX,
-            )
-        } else {
-            (
-                grid_columns_for_width(main_w, MAX_ROW_WIDTH_PX, ROW_GAP_PX),
-                ROW_HEIGHT_PX,
-                ROW_GAP_PX,
-            )
-        };
-        let inline_search = body_w >= INLINE_SEARCH_MIN_PX;
-
         let active_filter = *filter.read();
         let needle = query.read().trim().to_lowercase();
         let picked_loaders = loaders.read().clone();
@@ -283,6 +212,77 @@ impl Component for Clusters {
             active_filter.shows(Filter::Modpacks) && matches(c)
         });
 
+        let shown_bedrock = visible_editions(
+            &editions.read(),
+            active_filter,
+            &picked_loaders,
+            &needle,
+            sort_by,
+        );
+        let visible = visible_selections(&shown_lines, &shown_custom, &shown_packs, &shown_bedrock);
+        let preferred = (*selected.read()).or_else(|| match active_cluster.as_ref() {
+            Some(c) if c.is_isolated() => Some(GridSelection::Instance(c.id)),
+            _ => default_line(&groups, active_cluster.clone()).map(GridSelection::Line),
+        });
+        let current = reconcile_selection(preferred, &visible);
+        if *selected.read() != current {
+            selected.set(current);
+        }
+        let line = match current {
+            Some(GridSelection::Line(line)) => Some(line),
+            _ => None,
+        };
+        let clusters_for_line = line
+            .and_then(|line| groups.get(&line).cloned())
+            .unwrap_or_default();
+        if line.is_some() && selected_cluster.read().is_none() {
+            selected_cluster.set(default_line_cluster(
+                &clusters_for_line,
+                active_cluster.as_ref(),
+            ));
+        }
+        let cluster = selected_cluster
+            .read()
+            .and_then(|id| clusters_for_line.iter().find(|c| c.id == id).cloned())
+            .or_else(|| clusters_for_line.first().cloned());
+        let instance = match current {
+            Some(GridSelection::Instance(id)) => instances.iter().find(|c| c.id == id).cloned(),
+            _ => None,
+        };
+        let bedrock_selection = match current {
+            Some(GridSelection::Bedrock(preview)) => shown_bedrock
+                .iter()
+                .find(|e| is_preview(e) == preview)
+                .cloned(),
+            _ => None,
+        };
+        let body_w = *body_width.read();
+        let sidebar_w = if body_w < COMPACT_BELOW_PX {
+            COMPACT_SIDEBAR_WIDTH_PX
+        } else {
+            SIDEBAR_WIDTH_PX
+        };
+        let has_sidebar = current.is_some();
+        let main_w = if has_sidebar {
+            body_w - sidebar_w - COLUMN_GAP_PX
+        } else {
+            body_w
+        };
+        let grid = *layout.read() == ViewLayout::Grid;
+        let (columns, item_height, gap) = if grid {
+            (
+                grid_columns_for_width(main_w, MAX_CARD_WIDTH_PX, CARD_GAP_PX),
+                CARD_HEIGHT_PX,
+                CARD_GAP_PX,
+            )
+        } else {
+            (
+                grid_columns_for_width(main_w, MAX_ROW_WIDTH_PX, ROW_GAP_PX),
+                ROW_HEIGHT_PX,
+                ROW_GAP_PX,
+            )
+        };
+        let inline_search = body_w >= INLINE_SEARCH_MIN_PX;
         let available_loaders = loader_options(&clusters);
         let filters = rect()
             .horizontal()
@@ -290,13 +290,7 @@ impl Component for Clusters {
             .child(filter_menu(&available_loaders, loaders, sort))
             .child(layout_toggle(layout))
             .into_element();
-        // A Java loader filter excludes Bedrock; search still matches installed edition names.
-        let show_bedrock = active_filter.shows(Filter::Bedrock) && picked_loaders.is_empty();
-        let nothing_shown = !show_bedrock
-            && shown_lines.is_empty()
-            && shown_custom.is_empty()
-            && shown_packs.is_empty();
-
+        let nothing_shown = visible.is_empty();
         let active_cluster = clusters
             .iter()
             .find(|c| Some(c.id) == *active_id.read())
@@ -358,122 +352,63 @@ impl Component for Clusters {
                 .collect()
         };
 
-        let sidebar = match (instance, line, cluster) {
-            (Some(instance), _, _) => Sidebar::for_instance(&instance, sidebar_w).into_element(),
-            (None, Some(line), Some(cluster)) => {
-                let parsed = parse_mc_version(&cluster.mc_version);
-                LineSidebar {
-                    major: line.major,
-                    key: parsed.and_then(|p| p.key()),
-                    loader: cluster.mc_loader,
-                    user_created: cluster.user_created,
-                    base: Sidebar {
-                        picker: line_picker(line, &cluster, &clusters_for_line, selected_cluster),
-                        description: cluster.description.clone(),
-                        ..Sidebar::base(&cluster, sidebar_w)
-                    },
-                }
-                .into_element()
-            }
-            _ => sidebar_error(sidebar_w),
-        };
-
-        let content = if active_filter == Filter::Bedrock {
-            BedrockPanel {
-                embedded: true,
-                search: needle.clone(),
-                grid,
-                width: body_w,
+        let sidebar = if let Some(installation) = bedrock_selection {
+            BedrockSidebar {
+                installation,
+                width: sidebar_w,
+                on_manage: EventHandler::new(move |_| show_addons.set(true)),
             }
             .into_element()
         } else {
-            rect()
-                .horizontal()
-                .width(Size::fill())
-                .height(Size::flex(1.))
-                .content(Content::Flex)
-                .spacing(COLUMN_GAP_PX)
-                .child(
-                    rect()
-                        .vertical()
-                        .width(Size::flex(1.))
-                        .height(Size::fill())
-                        .content(Content::Flex)
-                        .child(
-                            ScrollArea::new()
-                                .width(Size::fill())
-                                .height(Size::flex(1.0))
-                                .scrollbar_gutter(true)
-                                .spacing(22.)
-                                .append_children((!shown_lines.is_empty()).then(|| {
-                                    section(
-                                        "OneClient",
-                                        t("oneclient.clusters.page.section.oneclient"),
-                                        fixed_grid(line_cards, columns, item_height, gap),
-                                    )
-                                }))
-                                .append_children(
-                                    [
-                                        (
-                                            t("oneclient.clusters.page.section.custom"),
-                                            t("oneclient.clusters.page.section.custom_caption"),
-                                            &shown_custom,
-                                        ),
-                                        (
-                                            t("oneclient.clusters.page.section.modpacks"),
-                                            t("oneclient.clusters.page.section.modpacks_caption"),
-                                            &shown_packs,
-                                        ),
-                                    ]
-                                    .into_iter()
-                                    .filter(|(_, _, list)| !list.is_empty())
-                                    .map(
-                                        |(title, caption, list)| {
-                                            section(
-                                                title,
-                                                caption,
-                                                fixed_grid(
-                                                    instance_rows(list),
-                                                    columns,
-                                                    item_height,
-                                                    gap,
-                                                ),
-                                            )
-                                        },
-                                    ),
-                                )
-                                .append_children(show_bedrock.then(|| {
-                                    section(
-                                        "Bedrock",
-                                        "Minecraft for Windows · installed editions",
-                                        BedrockInstallations {
-                                            search: needle.clone(),
-                                            grid,
-                                            width: main_w,
-                                            name_desc: match sort_by {
-                                                Sort::NameAsc => Some(false),
-                                                Sort::NameDesc => Some(true),
-                                                _ => None,
-                                            },
-                                            on_manage: Some(EventHandler::new(move |_| {
-                                                filter.set(Filter::Bedrock)
-                                            })),
-                                        }
-                                        .into_element(),
-                                    )
-                                }))
-                                .append_children(nothing_shown.then(|| {
-                                    label()
-                                        .text(t("oneclient.clusters.page.no_matches"))
-                                        .font_size(text_size(13.))
-                                        .color(colors::fg_secondary())
-                                        .into_element()
-                                })),
-                        ),
-                )
-                .maybe_child(show_java_sidebar.then_some(sidebar))
-                .into_element()
+            match (instance, line, cluster) {
+                (Some(instance), _, _) => {
+                    Sidebar::for_instance(&instance, sidebar_w).into_element()
+                }
+                (None, Some(line), Some(cluster)) => {
+                    let parsed = parse_mc_version(&cluster.mc_version);
+                    LineSidebar {
+                        major: line.major,
+                        key: parsed.and_then(|p| p.key()),
+                        loader: cluster.mc_loader,
+                        user_created: cluster.user_created,
+                        base: Sidebar {
+                            picker: line_picker(
+                                line,
+                                &cluster,
+                                &clusters_for_line,
+                                selected_cluster,
+                            ),
+                            description: cluster.description.clone(),
+                            ..Sidebar::base(&cluster, sidebar_w)
+                        },
+                    }
+                    .into_element()
+                }
+                _ => sidebar_error(sidebar_w),
+            }
         };
+
+        let mut cards = line_cards;
+        cards.extend(instance_rows(&shown_custom));
+        cards.extend(instance_rows(&shown_packs));
+        cards.extend(bedrock_cards(&shown_bedrock, current, selected, grid));
+        let content = instances_body(
+            cards,
+            columns,
+            item_height,
+            gap,
+            has_sidebar.then_some(sidebar),
+            nothing_shown.then(|| {
+                if active_filter.shows(Filter::Bedrock)
+                    && needle.is_empty()
+                    && picked_loaders.is_empty()
+                {
+                    detection.read().clone()
+                } else {
+                    t("oneclient.clusters.page.no_matches").to_string()
+                }
+            }),
+        );
 
         rect()
             .vertical()
@@ -494,13 +429,7 @@ impl Component for Clusters {
                 filter,
                 query,
                 body_w,
-                inline_search.then(|| {
-                    if active_filter == Filter::Bedrock {
-                        layout_toggle(layout)
-                    } else {
-                        filters.clone()
-                    }
-                }),
+                inline_search.then(|| filters.clone()),
             ))
             .maybe_child((!inline_search).then(|| {
                 rect()
@@ -509,20 +438,195 @@ impl Component for Clusters {
                     .content(Content::Flex)
                     .spacing(8.)
                     .child(search_input(query, Size::flex(1.)))
-                    .child(if active_filter == Filter::Bedrock {
-                        layout_toggle(layout)
-                    } else {
-                        filters
-                    })
+                    .child(filters)
                     .into_element()
             }))
             .child(content)
             .maybe_child(create_modal(show_create))
+            .maybe_child((*show_addons.read()).then(|| {
+                let window_width = body_w + PAGE_PADDING.left() + PAGE_PADDING.right();
+                bedrock_addons_modal(show_addons, (window_width * 0.92).min(850.) - 44.)
+            }))
     }
 }
 
-fn show_java_sidebar(filter: Filter, has_java_instances: bool) -> bool {
-    filter != Filter::Bedrock && has_java_instances
+fn is_preview(edition: &Installation) -> bool {
+    edition.name.contains("Preview")
+}
+
+fn visible_editions(
+    editions: &[Installation],
+    filter: Filter,
+    loaders: &[String],
+    search: &str,
+    sort: Sort,
+) -> Vec<Installation> {
+    if !filter.shows(Filter::Bedrock) || !loaders.is_empty() {
+        return Vec::new();
+    }
+    let mut shown: Vec<_> = editions
+        .iter()
+        .filter(|e| edition_matches(e, search))
+        .cloned()
+        .collect();
+    if matches!(sort, Sort::NameAsc | Sort::NameDesc) {
+        shown.sort_by_key(|e| e.name.to_lowercase());
+        if sort == Sort::NameDesc {
+            shown.reverse();
+        }
+    }
+    shown
+}
+
+fn visible_selections(
+    lines: &[ReleaseLine],
+    custom: &[&Cluster],
+    packs: &[&Cluster],
+    editions: &[Installation],
+) -> Vec<GridSelection> {
+    lines
+        .iter()
+        .copied()
+        .map(GridSelection::Line)
+        .chain(
+            custom
+                .iter()
+                .chain(packs)
+                .map(|c| GridSelection::Instance(c.id)),
+        )
+        .chain(
+            editions
+                .iter()
+                .map(|e| GridSelection::Bedrock(is_preview(e))),
+        )
+        .collect()
+}
+
+fn reconcile_selection(
+    current: Option<GridSelection>,
+    visible: &[GridSelection],
+) -> Option<GridSelection> {
+    current
+        .filter(|s| visible.contains(s))
+        .or_else(|| visible.first().copied())
+}
+
+fn bedrock_cards(
+    editions: &[Installation],
+    current: Option<GridSelection>,
+    mut selected: State<Option<GridSelection>>,
+    grid: bool,
+) -> Vec<Element> {
+    editions
+        .iter()
+        .map(|e| {
+            let preview = is_preview(e);
+            let item = GridSelection::Bedrock(preview);
+            let on_press = move |_| selected.set(Some(item));
+            if grid {
+                VersionCard::for_bedrock(preview, e.name.clone(), current == Some(item), on_press)
+                    .into_element()
+            } else {
+                InstanceRow::for_bedrock(preview, e.name.clone(), current == Some(item), on_press)
+                    .into_element()
+            }
+        })
+        .collect()
+}
+
+/// Every edition uses this one grid and the same adjacent details slot.
+fn instances_body(
+    cards: Vec<Element>,
+    columns: usize,
+    height: f32,
+    gap: f32,
+    sidebar: Option<Element>,
+    empty: Option<String>,
+) -> Element {
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .height(Size::flex(1.))
+        .content(Content::Flex)
+        .spacing(COLUMN_GAP_PX)
+        .child(
+            rect()
+                .vertical()
+                .width(Size::flex(1.))
+                .height(Size::fill())
+                .content(Content::Flex)
+                .child(
+                    ScrollArea::new()
+                        .width(Size::fill())
+                        .height(Size::flex(1.))
+                        .scrollbar_gutter(true)
+                        .spacing(22.)
+                        .child(fixed_grid(cards, columns, height, gap))
+                        .append_children(empty.map(|text| {
+                            label()
+                                .text(text)
+                                .font_size(text_size(13.))
+                                .color(colors::fg_secondary())
+                                .into_element()
+                        })),
+                ),
+        )
+        .maybe_child(sidebar)
+        .into_element()
+}
+
+fn bedrock_addons_modal(mut open: State<bool>, content_width: f32) -> Element {
+    OverlayPopup::new()
+        .on_close(move |()| open.set(false))
+        .child(
+            rect()
+                .width(Size::window_percent(100.))
+                .height(Size::window_percent(100.))
+                .center()
+                .child(
+                    rect()
+                        .vertical()
+                        .width(Size::px(850.))
+                        .max_width(Size::window_percent(92.))
+                        .height(Size::window_percent(86.))
+                        .padding(22.)
+                        .spacing(12.)
+                        .content(Content::Flex)
+                        .corner_radius(rounded(20.))
+                        .background(colors::page_elevated())
+                        .border(border_all_color(1., colors::component_border()))
+                        .child(
+                            rect()
+                                .horizontal()
+                                .width(Size::fill())
+                                .content(Content::Flex)
+                                .cross_align(Alignment::Center)
+                                .child(
+                                    label()
+                                        .text("Bedrock add-ons")
+                                        .font_size(text_size(24.))
+                                        .color(colors::fg_strong()),
+                                )
+                                .child(rect().width(Size::flex(1.)))
+                                .child(
+                                    Button::new()
+                                        .secondary()
+                                        .text("Done")
+                                        .on_press(move |_| open.set(false)),
+                                ),
+                        )
+                        .child(rect().width(Size::fill()).height(Size::flex(1.)).child(
+                            BedrockPanel {
+                                embedded: true,
+                                search: String::new(),
+                                grid: true,
+                                width: content_width,
+                                addons_only: true,
+                            },
+                        )),
+                ),
+        )
+        .into_element()
 }
 
 fn category_items(mut filter: State<Filter>) -> [TabItem; 5] {
@@ -622,16 +726,6 @@ fn bottom_border() -> Border {
             bottom: 1.,
             left: 0.,
         })
-}
-
-fn section(title: &str, caption: &str, grid: Element) -> Element {
-    rect()
-        .vertical()
-        .width(Size::fill())
-        .spacing(10.)
-        .child(section_header(title, caption))
-        .child(grid)
-        .into_element()
 }
 
 pub(crate) fn section_header(title: &str, caption: &str) -> Element {
@@ -888,16 +982,7 @@ impl Component for Sidebar {
         let art_height = art_height_for(*sidebar_height.read());
         let top_padding = if art_height.is_some() { 4. } else { 22. };
 
-        rect()
-            .width(Size::px(self.width))
-            .min_width(Size::px(self.width))
-            .height(Size::fill())
-            .vertical()
-            .content(Content::Flex)
-            .corner_radius(rounded(20.))
-            .background(colors::page_elevated())
-            .border(border_all_color(1., colors::component_border()))
-            .overflow(Overflow::Clip)
+        sidebar_frame(self.width)
             .on_sized(move |event: Event<SizedEventData>| {
                 let height = event.data().area.height();
                 if (*sidebar_height.peek() - height).abs() > 0.5 {
@@ -979,7 +1064,63 @@ impl Component for Sidebar {
     }
 }
 
+fn sidebar_frame(width: f32) -> Rect {
+    rect()
+        .width(Size::px(width))
+        .min_width(Size::px(width))
+        .height(Size::fill())
+        .vertical()
+        .content(Content::Flex)
+        .corner_radius(rounded(20.))
+        .background(colors::page_elevated())
+        .border(border_all_color(1., colors::component_border()))
+        .overflow(Overflow::Clip)
+}
+
+#[derive(PartialEq)]
+struct BedrockSidebar {
+    installation: Installation,
+    width: f32,
+    on_manage: EventHandler<()>,
+}
+
+impl Component for BedrockSidebar {
+    fn render(&self) -> impl IntoElement {
+        let mut height = use_state(|| 0f32);
+        let mut status = use_state(String::new);
+        let installation = self.installation.clone();
+        let on_manage = self.on_manage.clone();
+        let art_height = art_height_for(*height.read());
+        sidebar_frame(self.width)
+            .on_sized(move |event: Event<SizedEventData>| {
+                let next = event.data().area.height();
+                if (*height.peek() - next).abs() > 0.5 { height.set(next); }
+            })
+            .maybe_child(art_height.map(|height| sidebar_image(DynamicArt::bundled_image(), "Bedrock", height)))
+            .child(rect().vertical().width(Size::fill()).height(Size::flex(1.)).content(Content::Flex)
+                .padding(Gaps::new(if art_height.is_some() { 4. } else { 22. }, 22., 22., 22.)).spacing(18.)
+                .child(ScrollArea::new().width(Size::fill()).height(Size::flex(1.)).scrollbar_gutter(true).spacing(18.)
+                    .child(rect().vertical().width(Size::fill()).spacing(4.)
+                        .child(label().text(self.installation.name.clone()).font_size(text_size(24.)).font_weight(FontWeight::SEMI_BOLD).color(colors::fg_strong()))
+                        .child(label().text(if is_preview(&self.installation) { "Preview · Windows" } else { "Bedrock · Windows" }).font_size(text_size(13.)).color(colors::fg_secondary())))
+                    .child(meta_list(&[("Edition", if is_preview(&self.installation) { "Preview".into() } else { "Bedrock".into() }), ("Platform", "Windows".into()), ("Status", "Installed".into())]))
+                    .child(label().text("Launch your installed Windows edition. Manage add-ons here, then enable them in your Minecraft world settings.").font_size(text_size(12.)).color(colors::fg_secondary()))
+                    .child(Button::new().secondary().text("Manage add-ons").on_press(move |_| on_manage.call(())))
+                    .append_children((!status.read().is_empty()).then(|| label().text(status.read().clone()).font_size(text_size(12.)).color(colors::fg_secondary()).into_element())))
+                .child(Button::new().primary().width(Size::fill()).text("Play").on_press(move |_| {
+                    match bedrock::launch(&installation) {
+                        Ok(()) => status.set("Launch requested through Windows.".into()),
+                        Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
+                    }
+                })))
+    }
+}
+
 fn sidebar_art(art: DynamicArt, type_label: &str, height: f32) -> Element {
+    sidebar_image(art.into_element(), type_label, height)
+}
+
+fn sidebar_image(art: Element, type_label: &str, height: f32) -> Element {
     rect()
         .width(Size::fill())
         .height(Size::px(height))
@@ -1189,14 +1330,190 @@ mod tests {
             }
         }
     }
+    fn fixture_editions() -> Vec<Installation> {
+        vec![
+            Installation {
+                name: "Minecraft for Windows".into(),
+                aumid: "release-fixture".into(),
+            },
+            Installation {
+                name: "Minecraft Preview".into(),
+                aumid: "preview-fixture".into(),
+            },
+        ]
+    }
 
     #[test]
-    fn bedrock_and_empty_java_hide_java_details() {
-        assert!(!show_java_sidebar(Filter::All, false));
-        assert!(!show_java_sidebar(Filter::Bedrock, false));
-        assert!(!show_java_sidebar(Filter::Bedrock, true));
-        assert!(show_java_sidebar(Filter::All, true));
-        assert!(Filter::All.shows(Filter::Bedrock));
-        assert!(!Filter::Custom.shows(Filter::Bedrock));
+    fn all_includes_bedrock_without_java_and_reconciles_selection_across_filters() {
+        let editions = fixture_editions();
+        for filter in [Filter::All, Filter::Bedrock] {
+            let shown = visible_editions(&editions, filter, &[], "", Sort::RecentFirst);
+            let visible = visible_selections(&[], &[], &[], &shown);
+            assert_eq!(
+                visible,
+                vec![GridSelection::Bedrock(false), GridSelection::Bedrock(true)]
+            );
+            assert_eq!(
+                reconcile_selection(None, &visible),
+                Some(GridSelection::Bedrock(false))
+            );
+            assert_eq!(
+                reconcile_selection(Some(GridSelection::Bedrock(true)), &visible),
+                Some(GridSelection::Bedrock(true))
+            );
+        }
+        let java = ReleaseLine {
+            major: 26,
+            minor: Some(3),
+        };
+        let all = visible_selections(&[java], &[], &[], &editions);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0], GridSelection::Line(java));
+        assert_eq!(
+            reconcile_selection(Some(GridSelection::Line(java)), &all),
+            Some(GridSelection::Line(java))
+        );
+        let bedrock = visible_selections(&[], &[], &[], &editions);
+        assert_eq!(
+            reconcile_selection(Some(GridSelection::Line(java)), &bedrock),
+            Some(GridSelection::Bedrock(false))
+        );
+        let only_java = visible_selections(&[java], &[], &[], &[]);
+        assert_eq!(
+            reconcile_selection(Some(GridSelection::Bedrock(false)), &only_java),
+            Some(GridSelection::Line(java))
+        );
+        assert_eq!(
+            reconcile_selection(Some(GridSelection::Bedrock(false)), &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn bedrock_uses_shared_search_loader_filter_and_sort() {
+        let editions = fixture_editions();
+        assert_eq!(
+            visible_editions(&editions, Filter::All, &[], "preview", Sort::RecentFirst).len(),
+            1
+        );
+        assert_eq!(
+            visible_editions(&editions, Filter::All, &[], "bedrock", Sort::RecentFirst).len(),
+            2
+        );
+        assert!(
+            visible_editions(&editions, Filter::All, &[], "missing", Sort::RecentFirst).is_empty()
+        );
+        assert!(
+            visible_editions(
+                &editions,
+                Filter::All,
+                &["Fabric".into()],
+                "",
+                Sort::RecentFirst
+            )
+            .is_empty()
+        );
+        for filter in [Filter::OneClient, Filter::Custom, Filter::Modpacks] {
+            assert!(visible_editions(&editions, filter, &[], "", Sort::RecentFirst).is_empty());
+        }
+        assert!(is_preview(
+            &visible_editions(&editions, Filter::All, &[], "", Sort::NameDesc)[0]
+        ));
+        assert!(!is_preview(
+            &visible_editions(&editions, Filter::All, &[], "", Sort::NameAsc)[0]
+        ));
+    }
+
+    #[test]
+    fn shared_all_grid_selects_bedrock_and_opens_management_without_launching() {
+        for (width, grid) in [(850., true), (1200., true), (850., false), (1200., false)] {
+            let app = move || {
+                let mut selected = consume_context::<State<Option<GridSelection>>>();
+                let mut managed = consume_context::<State<bool>>();
+                let filter = use_state(|| Filter::All);
+                let query = use_state(String::new);
+                let editions = visible_editions(
+                    &fixture_editions(),
+                    *filter.read(),
+                    &[],
+                    &query.read(),
+                    Sort::RecentFirst,
+                );
+                let visible = visible_selections(&[], &[], &[], &editions);
+                let current = reconcile_selection(*selected.read(), &visible);
+                if *selected.read() != current {
+                    selected.set(current);
+                }
+                let sidebar = current
+                    .and_then(|s| {
+                        editions
+                            .iter()
+                            .find(|e| s == GridSelection::Bedrock(is_preview(e)))
+                    })
+                    .map(|e| {
+                        BedrockSidebar {
+                            installation: e.clone(),
+                            width: 300.,
+                            on_manage: EventHandler::new(move |_| managed.set(true)),
+                        }
+                        .into_element()
+                    });
+                rect()
+                    .vertical()
+                    .width(Size::fill())
+                    .height(Size::fill())
+                    .content(Content::Flex)
+                    .padding(28.)
+                    .spacing(18.)
+                    .child(instances_toolbar(filter, query, width - 56., None))
+                    .child(instances_body(
+                        bedrock_cards(&editions, current, selected, grid),
+                        grid_columns_for_width(width - 380., if grid { 300. } else { 480. }, 10.),
+                        if grid { 150. } else { 56. },
+                        10.,
+                        sidebar,
+                        None,
+                    ))
+            };
+            let (mut runner, (selected, managed)) = TestingRunner::new(
+                app,
+                (width, 700.).into(),
+                |runner| {
+                    (
+                        runner.provide_root_context(|| State::create(None::<GridSelection>)),
+                        runner.provide_root_context(|| State::create(false)),
+                    )
+                },
+                1.,
+            );
+            runner.poll_n(Duration::from_millis(25), 20);
+            let preview = runner
+                .find(|node, element| {
+                    Label::try_downcast(element)
+                        .filter(|l| l.text.as_ref() == "Minecraft Preview")
+                        .map(|_| node.layout().area)
+                })
+                .expect("Bedrock visible directly in All");
+            assert!(preview.min_x() >= 28. && preview.max_x() < width - 300.);
+            runner.click_cursor((preview.center().x.into(), preview.center().y.into()));
+            runner.poll_n(Duration::ZERO, 4);
+            runner.run_in(|| assert_eq!(*selected.peek(), Some(GridSelection::Bedrock(true))));
+            let manage = runner
+                .find(|node, element| {
+                    Label::try_downcast(element)
+                        .filter(|l| l.text.as_ref() == "Manage add-ons")
+                        .map(|_| node.layout().area)
+                })
+                .expect("Shared details action");
+            assert!(manage.min_x() > width - 340. && manage.max_x() < width);
+            runner.click_cursor((manage.center().x.into(), manage.center().y.into()));
+            runner.poll_n(Duration::ZERO, 4);
+            runner.run_in(|| assert!(*managed.peek()));
+            if let Some(folder) = std::env::var_os("ONECLIENT_BEDROCK_SNAPSHOTS") {
+                let folder = std::path::PathBuf::from(folder);
+                std::fs::create_dir_all(&folder).unwrap();
+                runner.render_to_file(folder.join(format!("shared-all-{width:.0}-{grid}.png")));
+            }
+        }
     }
 }
