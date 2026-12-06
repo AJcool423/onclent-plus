@@ -22,6 +22,29 @@ pub struct VersionCard {
 }
 
 impl VersionCard {
+    pub fn for_bedrock(
+        preview: bool,
+        title: String,
+        selected: bool,
+        on_press: impl Into<EventHandler<Event<PressEventData>>>,
+    ) -> Self {
+        Self {
+            key: GridSelection::Bedrock(preview),
+            art: DynamicArt::fallback().max_edge(ART_PREVIEW_EDGE),
+            title,
+            caption: if preview {
+                "Preview · Windows"
+            } else {
+                "Bedrock · Windows"
+            }
+            .into(),
+            count: 1,
+            selected,
+            on_press: on_press.into(),
+            menu: None,
+        }
+    }
+
     pub fn menu(mut self, target: Option<ClusterMenuTarget>) -> Self {
         self.menu = target;
         self
@@ -135,7 +158,11 @@ impl Component for VersionCard {
                     .height(Size::fill())
                     .position(Position::new_absolute())
                     .opacity(art_opacity)
-                    .child(self.art.clone()),
+                    .child(if matches!(self.key, GridSelection::Bedrock(_)) {
+                        DynamicArt::bundled_image()
+                    } else {
+                        self.art.clone().into_element()
+                    }),
             )
             .child(
                 rect()

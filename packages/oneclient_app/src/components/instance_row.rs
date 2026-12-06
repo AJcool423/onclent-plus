@@ -22,6 +22,29 @@ pub struct InstanceRow {
 }
 
 impl InstanceRow {
+    pub fn for_bedrock(
+        preview: bool,
+        title: String,
+        selected: bool,
+        on_press: impl Into<EventHandler<Event<PressEventData>>>,
+    ) -> Self {
+        Self {
+            key: GridSelection::Bedrock(preview),
+            title,
+            subtitle: if preview {
+                "Preview · Windows"
+            } else {
+                "Bedrock · Windows"
+            }
+            .into(),
+            played: "Installed".into(),
+            art: DynamicArt::fallback().max_edge(ART_PREVIEW_EDGE),
+            selected,
+            on_press: on_press.into(),
+            menu: None,
+        }
+    }
+
     pub fn menu(mut self, target: Option<ClusterMenuTarget>) -> Self {
         self.menu = target;
         self
@@ -122,7 +145,9 @@ impl Component for InstanceRow {
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::Button)
             .on_press(move |e| on_press.call(e))
-            .maybe(self.menu.is_some(), |el| el.on_secondary_down(open_menu_at(menu_at)))
+            .maybe(self.menu.is_some(), |el| {
+                el.on_secondary_down(open_menu_at(menu_at))
+            })
             .on_pointer_enter(move |_| hovering.set(true))
             .on_pointer_leave(move |_| hovering.set(false))
             .maybe_child(self.menu.clone().map(|target| {
@@ -138,7 +163,11 @@ impl Component for InstanceRow {
                     .height(Size::px(THUMB_PX))
                     .corner_radius(rounded(8.))
                     .overflow(Overflow::Clip)
-                    .child(self.art.clone()),
+                    .child(if matches!(self.key, GridSelection::Bedrock(_)) {
+                        DynamicArt::bundled_image()
+                    } else {
+                        self.art.clone().into_element()
+                    }),
             )
             .child(
                 rect()

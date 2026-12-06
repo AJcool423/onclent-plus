@@ -1,12 +1,15 @@
 use freya::prelude::*;
 use freya::router::RouterContext;
-use oneclient_core::bedrock::{self, Addon, CatalogPage, Installation};
+use oneclient_core::bedrock::{self, Addon, CatalogPage, Installation, InstalledPack};
 
 use crate::Route;
-use crate::components::{Button, Icon, IconType, ScrollArea, TabBar, TabItem, TextInput};
+use crate::components::{
+    Button, Icon, IconType, InstanceRow, ScrollArea, TabBar, TabItem, TextInput, VersionCard,
+};
 use crate::hooks::{use_dispatch, use_settings_snapshot};
 use crate::launcher::off_ui_blocking;
 use crate::theme::{colors, rounded, text_size};
+use crate::ui::{fixed_grid, grid_columns_for_width};
 
 #[derive(PartialEq)]
 pub struct Bedrock;
@@ -15,7 +18,7 @@ pub struct Bedrock;
 enum Section {
     Play,
     Addons,
-    Appearance,
+    Installed,
 }
 
 impl Component for Bedrock {
@@ -23,6 +26,8 @@ impl Component for Bedrock {
         BedrockPanel {
             embedded: false,
             search: String::new(),
+            grid: true,
+            width: 800.,
         }
     }
 }
@@ -32,6 +37,8 @@ impl Component for Bedrock {
 pub(crate) struct BedrockPanel {
     pub(crate) embedded: bool,
     pub(crate) search: String,
+    pub(crate) grid: bool,
+    pub(crate) width: f32,
 }
 
 impl Component for BedrockPanel {
@@ -143,7 +150,7 @@ impl Component for BedrockPanel {
 
         if section() == Section::Play {
             content = content
-                .child(BedrockInstallations { search: self.search.clone(), name_desc: None, on_manage: None })
+                .child(BedrockInstallations { search: self.search.clone(), name_desc: None, on_manage: None, grid: self.grid, width: self.width })
                 .child(panel()
                     .child(heading("Make it yours", 16.))
                     .child(note("Find add-ons or import a .mcpack or .mcaddon file. Close Minecraft before importing, then enable packs in your world settings."))
@@ -159,14 +166,8 @@ impl Component for BedrockPanel {
                         .on_press(move |_| dispatch.show_party())));
         }
 
-        if section() == Section::Appearance {
-            content = content.child(panel()
-                .child(heading("Meadow", 20.))
-                .child(note("A biome panorama with your Minecraft character, top navigation and a blue Play panel inspired by OneClient's Java menu. Close Minecraft before importing."))
-                .child(Button::new().primary().text("Import theme").enabled(!busy())
-                    .on_press(move |_| import_theme(pending_import, busy, status)))
-                .child(note("After import, open Minecraft Settings → Global Resources and activate Onclent Plus — Meadow Menu."))
-                .child(note("Experimental v0.3.0 layout; in-game interaction still needs testing. If an older version is active, deactivate and reactivate it in Global Resources. Minecraft controls native friends availability; OneClient parties stay in the launcher.")));
+        if section() == Section::Installed {
+            content = content.child(InstalledAddons);
         }
 
         if section() == Section::Addons {
@@ -370,6 +371,8 @@ pub(crate) struct BedrockInstallations {
     pub(crate) search: String,
     pub(crate) name_desc: Option<bool>,
     pub(crate) on_manage: Option<EventHandler<()>>,
+    pub(crate) grid: bool,
+    pub(crate) width: f32,
 }
 
 impl Component for BedrockInstallations {
@@ -377,6 +380,7 @@ impl Component for BedrockInstallations {
         let mut installations = use_state(Vec::<Installation>::new);
         let mut detection = use_state(|| "Checking installed Minecraft editions…".to_string());
         let status = use_state(String::new);
+        let selected = use_state(|| None::<String>);
         use_hook(move || {
             spawn(async move {
                 match bedrock::installations().await {
@@ -400,6 +404,9 @@ impl Component for BedrockInstallations {
             self.name_desc,
             status,
             self.on_manage.clone(),
+            selected,
+            self.grid,
+            self.width,
         )
     }
 }
@@ -417,15 +424,13 @@ fn edition_list(
     detection: &str,
     search: &str,
     name_desc: Option<bool>,
-    status: State<String>,
+    mut status: State<String>,
     on_manage: Option<EventHandler<()>>,
+    mut selected: State<Option<String>>,
+    grid: bool,
+    width: f32,
 ) -> Rect {
-    let mut editions = rect()
-        .vertical()
-        .width(Size::fill())
-        .spacing(10.)
-        .child(note(detection));
-    let mut matched = false;
+    let mut editions = rect().vertical().width(Size::fill()).spacing(12.);
     let mut filtered: Vec<_> = installations
         .iter()
         .filter(|edition| edition_matches(edition, search))
@@ -436,55 +441,122 @@ fn edition_list(
             filtered.reverse();
         }
     }
-    for installation in filtered {
-        matched = true;
-        let name = installation.name.clone();
+    let chosen = selected.read().clone();
+    let current = filtered
+        .iter()
+        .copied()
+        .find(|edition| Some(&edition.aumid) == chosen.as_ref())
+        .or_else(|| filtered.first().copied());
+    let cards = filtered
+        .iter()
+        .map(|installation| {
+            let preview = installation.name.contains("Preview");
+            let active = current.is_some_and(|current| current.aumid == installation.aumid);
+            let id = installation.aumid.clone();
+            let on_press = move |_| selected.set(Some(id.clone()));
+            if grid {
+                VersionCard::for_bedrock(preview, installation.name.clone(), active, on_press)
+                    .into_element()
+            } else {
+                InstanceRow::for_bedrock(preview, installation.name.clone(), active, on_press)
+                    .into_element()
+            }
+        })
+        .collect();
+    let (max_width, height, gap) = if grid {
+        (300., 150., 10.)
+    } else {
+        (480., 56., 8.)
+    };
+    editions = editions.child(fixed_grid(
+        cards,
+        grid_columns_for_width(width, max_width, gap),
+        height,
+        gap,
+    ));
+    if let Some(installation) = current {
         let installation = installation.clone();
-        let mut status = status;
-        let is_preview = name.contains("Preview");
-        let mut row = panel()
-            .horizontal()
-            .content(Content::Flex)
-            .cross_align(Alignment::Center)
-            .child(
-                rect()
-                    .vertical()
-                    .width(Size::flex(1.))
-                    .spacing(4.)
-                    .child(heading(&name, 15.))
-                    .child(note(if is_preview {
-                        "Preview edition · Windows"
-                    } else {
-                        "Bedrock Edition · Windows"
-                    })),
-            );
-        if let Some(manage) = on_manage.clone() {
-            row = row.child(
+        let preview = installation.name.contains("Preview");
+        let mut actions = rect().horizontal().spacing(10.);
+        actions = actions.child(
+            Button::new()
+                .primary()
+                .text(if preview { "Play Preview" } else { "Play" })
+                .on_press(move |_| match bedrock::launch(&installation) {
+                    Ok(()) => status.set("Launch requested through Windows.".into()),
+                    Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
+                }),
+        );
+        if let Some(manage) = on_manage {
+            actions = actions.child(
                 Button::new()
                     .secondary()
                     .text("Manage")
                     .on_press(move |_| manage.call(())),
             );
         }
-        editions = editions.child(
-            row.child(
-                Button::new()
-                    .primary()
-                    .text(if is_preview { "Play Preview" } else { "Play" })
-                    .on_press(move |_| match bedrock::launch(&installation) {
-                        Ok(()) => status.set("Launch requested through Windows.".into()),
-                        Err(error) => status.set(format!("Could not launch Minecraft: {error}")),
-                    }),
-            ),
-        );
+        editions = editions.child(actions);
     }
-    if !matched && !search.is_empty() && !installations.is_empty() {
+    editions = editions.child(note(detection));
+    if filtered.is_empty() && !search.is_empty() && !installations.is_empty() {
         editions = editions.child(note("No installed Bedrock editions match your search."));
     }
     if !status.read().is_empty() {
         editions = editions.child(note(&status.read()));
     }
     editions
+}
+
+#[derive(PartialEq)]
+struct InstalledAddons;
+
+impl Component for InstalledAddons {
+    fn render(&self) -> impl IntoElement {
+        let packs = use_state(|| None::<Result<Vec<InstalledPack>, String>>);
+        let loading = use_state(|| false);
+        use_hook(move || refresh_installed(packs, loading));
+        rect().vertical().width(Size::fill()).spacing(12.)
+            .child(rect().horizontal().width(Size::fill()).content(Content::Flex)
+                .cross_align(Alignment::Center)
+                .child(rect().width(Size::flex(1.)).child(heading("Installed add-ons", 18.)))
+                .child(Button::new().secondary().text("Refresh").enabled(!loading())
+                    .on_press(move |_| refresh_installed(packs, loading))))
+            .child(note("Resource and behavior packs imported into Minecraft's libraries. Enable packs per world in Minecraft; world-only packs are not listed here. Bedrock uses add-ons, not Java .jar mods."))
+            .child(installed_list(packs.read().as_ref(), loading()))
+    }
+}
+
+fn refresh_installed(
+    mut packs: State<Option<Result<Vec<InstalledPack>, String>>>,
+    mut loading: State<bool>,
+) {
+    if loading() {
+        return;
+    }
+    loading.set(true);
+    spawn(async move {
+        packs.set(Some(off_ui_blocking(bedrock::installed_packs).await));
+        loading.set(false);
+    });
+}
+
+fn installed_list(packs: Option<&Result<Vec<InstalledPack>, String>>, loading: bool) -> Rect {
+    let mut list = rect().vertical().width(Size::fill()).spacing(10.);
+    if loading {
+        return list.child(note("Reading Minecraft pack libraries…"));
+    }
+    match packs {
+        Some(Ok(packs)) if packs.is_empty() => list = list.child(panel().child(note("No imported packs found. Browse Add-ons or import a .mcpack / .mcaddon file to get started."))),
+        Some(Ok(packs)) => for pack in packs {
+            let path = pack.path.clone();
+            list = list.child(panel().child(heading(&pack.name, 15.))
+                .child(note(&format!("{} · v{} · {}", pack.kind, pack.version, pack.edition)))
+                .child(Button::new().ghost().text("Open folder").on_press(move |_| { let _ = open::that_detached(&path); })));
+        },
+        Some(Err(error)) => list = list.child(note(error)),
+        None => {},
+    }
+    list
 }
 
 fn load_catalog(
@@ -554,26 +626,6 @@ fn choose_local_pack(
     });
 }
 
-fn import_theme(
-    pending: State<Option<std::path::PathBuf>>,
-    mut busy: State<bool>,
-    mut status: State<String>,
-) {
-    if busy() {
-        return;
-    }
-    busy.set(true);
-    spawn(async move {
-        // Generated from the reviewed original source in bedrock-theme/.
-        let bytes = include_bytes!("../../../../../bedrock-theme/dist/onclent-plus-meadow.mcpack");
-        match bedrock::stage_embedded_pack(bytes, "mcpack").await {
-            Ok(path) => handoff_pack(path, pending, status).await,
-            Err(error) => status.set(format!("Could not import theme: {error}")),
-        }
-        busy.set(false);
-    });
-}
-
 async fn handoff_pack(
     path: std::path::PathBuf,
     mut pending: State<Option<std::path::PathBuf>>,
@@ -583,7 +635,7 @@ async fn handoff_pack(
     match off_ui_blocking(move || bedrock::import_pack(&path)).await {
         Ok(()) => {
             pending.set(None);
-            status.set("Sent to Minecraft. Check its import result, then enable add-ons in world settings or the theme in Settings → Global Resources.".into());
+            status.set("Sent to Minecraft. Check its import result, then enable add-ons in world settings. Refresh Installed to see imported packs.".into());
         }
         Err(error) => status.set(format!("Pack saved for retry. {error}")),
     }
@@ -689,8 +741,8 @@ fn section_tabs(mut section: State<Section>) -> TabBar {
                 .on_press(move |_| section.set(Section::Play)),
             TabItem::new("Add-ons", section() == Section::Addons)
                 .on_press(move |_| section.set(Section::Addons)),
-            TabItem::new("Appearance", section() == Section::Appearance)
-                .on_press(move |_| section.set(Section::Appearance)),
+            TabItem::new("Installed", section() == Section::Installed)
+                .on_press(move |_| section.set(Section::Installed)),
         ])
 }
 
@@ -749,11 +801,14 @@ mod tests {
                 Some(false),
                 status,
                 Some(EventHandler::new(move |_| managed.set(true))),
+                use_state(|| None),
+                true,
+                640.,
             )
         };
         let (mut runner, managed) = TestingRunner::new(
             app,
-            (640., 200.).into(),
+            (640., 300.).into(),
             |runner| runner.provide_root_context(|| State::create(false)),
             1.,
         );
@@ -774,6 +829,120 @@ mod tests {
     }
 
     #[test]
+    fn edition_cards_match_java_dimensions_and_select_preview_without_launching() {
+        for (width, grid) in [
+            (320., true),
+            (640., true),
+            (1000., true),
+            (320., false),
+            (1000., false),
+        ] {
+            let app = move || {
+                let selected = consume_context::<State<Option<String>>>();
+                let status = use_state(String::new);
+                edition_list(
+                    &[
+                        Installation {
+                            name: "Minecraft for Windows".into(),
+                            aumid: "release-fixture".into(),
+                        },
+                        Installation {
+                            name: "Minecraft Preview".into(),
+                            aumid: "preview-fixture".into(),
+                        },
+                    ],
+                    "Installed Windows editions",
+                    "",
+                    None,
+                    status,
+                    None,
+                    selected,
+                    grid,
+                    width,
+                )
+            };
+            let (mut runner, selected) = TestingRunner::new(
+                app,
+                (width, 600.).into(),
+                |runner| runner.provide_root_context(|| State::create(None::<String>)),
+                1.,
+            );
+            runner.poll_n(Duration::from_millis(25), 20);
+            let bounds = runner
+                .find(|node, element| {
+                    Label::try_downcast(element)
+                        .filter(|label| label.text.as_ref() == "Minecraft Preview")
+                        .map(|_| node.layout().area)
+                })
+                .expect("Preview image card");
+            assert!(
+                bounds.min_x() >= 0. && bounds.max_x() <= width,
+                "Card title clipped: {bounds:?}"
+            );
+            assert!(
+                runner
+                    .find(
+                        |_, element| freya::elements::image::Image::try_downcast(element)
+                            .filter(|image| image.image_handle.bytes.len() > 100_000)
+                            .map(|_| ())
+                    )
+                    .is_some(),
+                "Bundled card image must render offline"
+            );
+            runner.click_cursor((
+                f64::from(bounds.origin.x + bounds.size.width / 2.),
+                f64::from(bounds.origin.y + bounds.size.height / 2.),
+            ));
+            runner.poll_n(Duration::ZERO, 3);
+            runner.run_in(|| assert_eq!(selected.peek().as_deref(), Some("preview-fixture")));
+            assert!(
+                runner
+                    .find(|_, element| Label::try_downcast(element)
+                        .filter(|label| label.text.as_ref() == "Play Preview")
+                        .map(|_| ()))
+                    .is_some()
+            );
+            if let Some(folder) = std::env::var_os("ONECLIENT_BEDROCK_SNAPSHOTS") {
+                let folder = std::path::PathBuf::from(folder);
+                std::fs::create_dir_all(&folder).unwrap();
+                runner.render_to_file(folder.join(format!("bedrock-cards-{width:.0}-{grid}.png")));
+            }
+        }
+    }
+
+    #[test]
+    fn installed_addons_show_pack_details_empty_and_error_states() {
+        for state in [
+            Ok(Vec::new()),
+            Err("Could not read Minecraft's pack library.".to_string()),
+            Ok(vec![InstalledPack {
+                name: "Animal add-on".into(),
+                version: "1.2.3".into(),
+                kind: "Behavior pack",
+                edition: "Release",
+                path: std::path::PathBuf::from("fixture-never-opened"),
+            }]),
+        ] {
+            let expected = match &state {
+                Ok(packs) if packs.is_empty() => "No imported packs found.",
+                Ok(_) => "Animal add-on",
+                Err(_) => "Could not read Minecraft",
+            }
+            .to_string();
+            let app = move || installed_list(Some(&state), false);
+            let mut runner = TestingRunner::new(app, (640., 300.).into(), |_| {}, 1.).0;
+            runner.poll_n(Duration::ZERO, 3);
+            assert!(
+                runner
+                    .find(|_, element| Label::try_downcast(element)
+                        .filter(|label| label.text.contains(&expected))
+                        .map(|_| ()))
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
     fn section_tabs_fit_and_switch_without_os_input() {
         for width in [320., 640., 1000.] {
             let app = || {
@@ -791,7 +960,7 @@ mod tests {
             runner.poll_n(Duration::ZERO, 3);
             for (text, expected) in [
                 ("Add-ons", Section::Addons),
-                ("Appearance", Section::Appearance),
+                ("Installed", Section::Installed),
                 ("Play", Section::Play),
             ] {
                 let bounds = runner

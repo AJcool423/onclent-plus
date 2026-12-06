@@ -36,6 +36,17 @@ pub struct DynamicArt {
 }
 
 impl DynamicArt {
+    /// Bundled edition artwork, with no Java version or network queries.
+    pub fn bundled_image() -> Element {
+        ImageViewer::new((HOME_BACKGROUND_ASSET.to_string(), bundled_art()))
+            .width(Size::fill())
+            .height(Size::fill())
+            .aspect_ratio(AspectRatio::Max)
+            .image_cover(ImageCover::Center)
+            .fallback(rect().width(Size::fill()).height(Size::fill()))
+            .into_element()
+    }
+
     pub fn for_version(major: u32, key: Option<VersionKey>, loader: Option<GameLoader>) -> Self {
         Self {
             major: Some(major),

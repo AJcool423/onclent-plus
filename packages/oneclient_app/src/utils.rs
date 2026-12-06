@@ -87,6 +87,7 @@ pub fn line_art_key(line: ReleaseLine, clusters: &[Cluster]) -> Option<VersionKe
 pub enum GridSelection {
     Line(ReleaseLine),
     Instance(i64),
+    Bedrock(bool),
 }
 
 pub fn split_clusters(clusters: &[Cluster]) -> (ClusterGroups, Vec<Cluster>) {

@@ -197,6 +197,7 @@ impl Component for Clusters {
             .filter(|sel| match sel {
                 GridSelection::Line(line) => groups.contains_key(line),
                 GridSelection::Instance(id) => instances.iter().any(|c| c.id == *id),
+                GridSelection::Bedrock(_) => false,
             })
             .or_else(fallback);
 
@@ -381,6 +382,8 @@ impl Component for Clusters {
             BedrockPanel {
                 embedded: true,
                 search: needle.clone(),
+                grid,
+                width: body_w,
             }
             .into_element()
         } else {
@@ -445,6 +448,8 @@ impl Component for Clusters {
                                         "Minecraft for Windows · installed editions",
                                         BedrockInstallations {
                                             search: needle.clone(),
+                                            grid,
+                                            width: main_w,
                                             name_desc: match sort_by {
                                                 Sort::NameAsc => Some(false),
                                                 Sort::NameDesc => Some(true),
@@ -491,7 +496,7 @@ impl Component for Clusters {
                 body_w,
                 inline_search.then(|| {
                     if active_filter == Filter::Bedrock {
-                        rect().into_element()
+                        layout_toggle(layout)
                     } else {
                         filters.clone()
                     }
@@ -504,7 +509,11 @@ impl Component for Clusters {
                     .content(Content::Flex)
                     .spacing(8.)
                     .child(search_input(query, Size::flex(1.)))
-                    .maybe_child((active_filter != Filter::Bedrock).then_some(filters))
+                    .child(if active_filter == Filter::Bedrock {
+                        layout_toggle(layout)
+                    } else {
+                        filters
+                    })
                     .into_element()
             }))
             .child(content)

@@ -4,11 +4,11 @@ A community fork of [Polyfrost OneClient](https://github.com/Polyfrost/OneLaunch
 
 ## In this build
 
-- One native Instances area for existing OneClient Java profiles and installed Minecraft for Windows / Preview. Find installed editions under **All** or **Bedrock**, with Play, Add-ons and Appearance controls. Bedrock entries represent installed Windows editions, not isolated Java-style profiles.
+- One native Instances area for existing OneClient Java profiles and installed Minecraft for Windows / Preview. Find installed editions under **All** or **Bedrock**, with matching illustrated cards, grid/list views, and Play, Add-ons and Installed controls. Bedrock entries represent installed Windows editions, not isolated Java-style profiles.
 - Bedrock add-on search and downloads through the official CurseForge API, using your approved API key in **Settings → APIs**. Only importable `.mcpack` / `.mcaddon` files are shown; author distribution restrictions are respected.
 - Local `.mcpack` / `.mcaddon` import. Files are bounded and archive-checked, then handed directly to installed release Minecraft (or Preview when release is absent). Close Minecraft before importing; a saved pack can be retried without downloading again. Minecraft performs the actual import; enable packs in the appropriate world settings.
 - Links to CreativeMode, MCPEDL, ModBay and Bedrock Buddy, followed by local file import. These sites are website providers, not integrated search APIs.
-- An optional original **Meadow Menu v0.3.0** resource pack under **Instances → Bedrock → Appearance**, with an HDR biome panorama, native player preview, top navigation and a blue Play panel inspired by OneClient's Java menu. Activate it in Minecraft **Settings → Global Resources**; deactivate and reactivate older versions after importing. The earlier panorama/player rendering was visually verified on Bedrock v26.65; this new layout and its native interactions still need in-game testing.
+- Built-in installed resource/behavior pack inventory with Refresh and Open folder actions. Bedrock keeps its default Minecraft main menu; the experimental Meadow menu has been removed.
 - A shortcut to OneClient's existing party/friends interface in the launcher. It requires a OneClient account. It does not connect Xbox parties, automatically join Bedrock friends or recreate PolyPlus's Java 3D lobby inside Bedrock. Use Minecraft's Play/Friends controls for Bedrock sessions.
 - Optional [Baritone and Meteor module packs](docs/JAVA-MODULES.md) in Java instance Mods, with pinned official downloads and compatibility checks for custom Minecraft 26.3 Fabric instances without OneClient bundles. Configure gameplay modules through the installed mod's in-game interface.
 
@@ -34,4 +34,4 @@ See [validation](docs/VALIDATION.md) for checks and unverified behavior, and [cl
 
 ## License and attribution
 
-The launcher remains **GPL-3.0-only**; see [LICENSE](LICENSE). Original OneClient authors and notices are preserved. This fork starts from upstream commit `cd33515034eeebb1dbe2546012ab568e99583864` (2.12.1). New theme artwork/source has its own MIT license in [bedrock-theme](bedrock-theme/). No other client's binary, artwork or injected client code is bundled.
+The launcher remains **GPL-3.0-only**; see [LICENSE](LICENSE). Original OneClient authors and notices are preserved. This fork starts from upstream commit `cd33515034eeebb1dbe2546012ab568e99583864` (2.12.1). No other client's binary, artwork or injected client code is bundled.

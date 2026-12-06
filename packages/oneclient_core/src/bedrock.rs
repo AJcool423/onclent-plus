@@ -1,5 +1,7 @@
 //! Bedrock is managed by Windows/Minecraft, independently of Java instances.
 //! Native catalog access uses the official CurseForge API and a local user key.
+mod installed;
+pub use installed::{InstalledPack, installed_packs};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},

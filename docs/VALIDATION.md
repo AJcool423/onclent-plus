@@ -1,5 +1,15 @@
 # Validation
 
+## Bedrock cards, default menu and built-in add-ons (2026-12-05)
+
+Bedrock release and Preview now reuse the Java `VersionCard` and `InstanceRow` components, including bundled offline artwork, selection, grid/list layout and shared typography. The Instances toolbar exposes the same layout switch for Bedrock. Selecting an edition does not launch it; Play remains explicit.
+
+The experimental Meadow pack, generator, artwork and import controls have been removed. On the local machine, its exact UUID was removed from global resources and its three installed pack folders were moved to a backup. Other packs and worlds were preserved. The old theme validation below is historical and superseded: Bedrock now uses its default menu. An actual in-game view of that restored menu has not been captured in this change.
+
+Built-in Add-ons retains CurseForge browsing, details, downloads and validated local `.mcpack` / `.mcaddon` imports. The new Installed tab reads release and Preview resource/behavior libraries, displays pack metadata and offers Refresh and Open folder. Minecraft still owns import completion and activation per world; world-local packs are excluded. Java `.jar` mods cannot run on Bedrock. Live authenticated catalog requests and an end-to-end game import were not repeated; the game and OS cursor were left untouched.
+
+Eleven focused Bedrock core tests pass, including two new inventory tests for valid resource/behavior manifests, duplicates, malformed files and size limits. Ten focused offscreen UI tests pass. Coverage checks illustrated cards in grid/list layouts at narrow and wide widths, Preview selection without launching, installed/empty/error views, provider and import controls, and Instances integration. The rendered 640-pixel grid and 320-pixel list were visually inspected with artwork fully decoded; the image test waits for and asserts decoded bundled bytes. Existing async_zip and Routable warnings remain.
+
 ## Optional Java modules (2026-12-05)
 
 All eleven focused release tests passed: six core tests in `java_modules::tests` and five offscreen tests in `view::app::cluster::module_packs::tests`. Core coverage includes supported instance/version constraints, official URL origins, pinned integrity checks, duplicate and conflicting manifests (including recursive nested archives), and staging names/overwrite prevention. UI coverage includes the compact default, layout at widths 320/640/1000, disabled and enabled simulated clicks, failed import receipts and recognition of disabled installed files. The 320- and 640-pixel rendered snapshots were visually inspected. Events remain inside the test renderer; the OS cursor is untouched.
